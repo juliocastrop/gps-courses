@@ -205,7 +205,8 @@ class AI_Search {
         if ($loc) {
             $out[] = '- Location: ' . implode(', ', $loc);
         }
-        $out[] = '- Contact: ' . $email;
+        $out[] = '- Accreditation: Nationally Approved PACE Program Provider for FAGD/MAGD credit (Academy of General Dentistry PACE Provider ID #' . self::pace_id() . '). Not an ADA CERP Recognized Provider.';
+        $out[] = '- Contact: ' . $email . ' (email only; the site assistant answers questions 24/7)';
         $out[] = '- Website: ' . home_url('/');
         return $out;
     }
@@ -223,6 +224,14 @@ class AI_Search {
             $p = get_page_by_path($slug);
             if ($p && 'publish' === $p->post_status) {
                 $pages[] = '- [' . self::plain(get_the_title($p)) . '](' . get_permalink($p) . '): ' . $label;
+            }
+        }
+        if (class_exists(__NAMESPACE__ . '\\Topic_Pages')) {
+            if ($hub = Topic_Pages::url('hub')) {
+                $pages[] = '- [Dental CE by topic](' . $hub . '): every GPS topic page';
+            }
+            foreach (Topic_Pages::published() as $t) {
+                $pages[] = '- [' . self::plain($t['label']) . '](' . $t['url'] . ')' . ('' !== $t['card'] ? ': ' . self::plain($t['card']) : '');
             }
         }
         return apply_filters('gpsc_llms_key_pages', $pages);
@@ -588,6 +597,9 @@ class AI_Search {
         if (class_exists(__NAMESPACE__ . '\\Seminar_Page') && Seminar_Page::is_active()) {
             return Seminar_Page::schema_nodes(Seminar_Page::data($id));
         }
+        if (class_exists(__NAMESPACE__ . '\\Topic_Pages') && '' !== Topic_Pages::context()) {
+            return Topic_Pages::schema_nodes();
+        }
         return [];
     }
 
@@ -666,7 +678,56 @@ class AI_Search {
         if (empty($data['knowsAbout'])) {
             $data['knowsAbout'] = ['Dental implants', 'Prosthodontics', 'Restorative dentistry', 'Digital dentistry', 'Continuing dental education'];
         }
+        // Who GPS is, so AI assistants tell it apart from other "GPS" dental brands
+        if (empty($data['legalName'])) {
+            $data['legalName'] = apply_filters('gpsc_org_legal_name', 'GPS Dental Training LLC');
+        }
+        $alt = (array) apply_filters('gpsc_org_alternate_names', ['Georgia Prosthodontics Study Club', 'GPS Dental Training Center']);
+        $data['alternateName'] = array_values(array_unique(array_merge(isset($data['alternateName']) ? (array) $data['alternateName'] : [], $alt)));
+        $same = (array) apply_filters('gpsc_org_same_as', ['https://www.facebook.com/GPSDentalTraining/', 'https://www.instagram.com/gpsdentaltraining/']);
+        $data['sameAs'] = array_values(array_unique(array_merge(isset($data['sameAs']) ? (array) $data['sameAs'] : [], $same)));
+        if (empty($data['hasCredential'])) {
+            $data['hasCredential'] = [
+                '@type'              => 'EducationalOccupationalCredential',
+                'name'               => 'AGD PACE Program Provider',
+                'credentialCategory' => 'Nationally Approved PACE Program Provider for FAGD/MAGD credit',
+                'identifier'         => self::pace_id(),
+                'recognizedBy'       => ['@type' => 'Organization', 'name' => 'Academy of General Dentistry', 'url' => 'https://www.agd.org/'],
+            ];
+        }
+        if (empty($data['founder']) && ($founder = self::founder())) {
+            $data['founder'] = $founder;
+        }
         return $data;
+    }
+
+    /** AGD PACE Provider ID: from the certificate's PACE text (Certificate settings), else the known ID. */
+    public static function pace_id() {
+        static $id = null;
+        if (null === $id) {
+            $text = class_exists(__NAMESPACE__ . '\\Certificate_Settings') ? (string) Certificate_Settings::get('pace_text') : '';
+            $id   = preg_match('/ID\s*#?\s*(\d{5,7})/i', $text, $m) ? $m[1] : '421027';
+            $id   = (string) apply_filters('gpsc_pace_provider_id', $id);
+        }
+        return $id;
+    }
+
+    /** Founder as a Person node: the seminar moderator's profile (Dr. Castro) unless filtered. */
+    protected static function founder() {
+        $sid = class_exists(__NAMESPACE__ . '\\Seminar_Page') ? (int) Seminar_Page::moderator_id() : 0;
+        $sid = (int) apply_filters('gpsc_org_founder_speaker', $sid);
+        $s   = $sid && class_exists(__NAMESPACE__ . '\\Course_Page') ? Course_Page::speaker($sid) : null;
+        if (!$s) {
+            return null;
+        }
+        $p = ['@type' => 'Person', '@id' => self::person_id($s['id']), 'name' => self::plain($s['name'])];
+        if ('' !== $s['cred']) {
+            $p['honorificSuffix'] = self::plain($s['cred']);
+        }
+        if ('' !== $s['url']) {
+            $p['url'] = $s['url'];
+        }
+        return $p;
     }
 
     /** The course / seminar is the page's main entity. */
@@ -677,6 +738,15 @@ class AI_Search {
         $id = (int) get_queried_object_id();
         if ((class_exists(__NAMESPACE__ . '\\Course_Page') && Course_Page::is_active()) || (class_exists(__NAMESPACE__ . '\\Seminar_Page') && Seminar_Page::is_active())) {
             $data['mainEntity'] = ['@id' => get_permalink($id) . '#course'];
+        }
+        // Topic pages: a CollectionPage (hub, course topics, archive) about the organization
+        if (class_exists(__NAMESPACE__ . '\\Topic_Pages') && ($type = Topic_Pages::webpage_type())) {
+            $types = isset($data['@type']) ? (array) $data['@type'] : ['WebPage'];
+            if (!in_array($type, $types, true)) {
+                $types[] = $type;
+            }
+            $data['@type'] = $types;
+            $data['about'] = ['@id' => self::org_id()];
         }
         // The contact page is a ContactPage about the organization
         if (class_exists(__NAMESPACE__ . '\\Contact_Page') && $id && is_page($id) && $id === Contact_Page::page_id()) {

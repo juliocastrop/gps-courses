@@ -293,6 +293,17 @@
     color: #c9d3e6;
 }
 
+.gps-cp .gps-cp-fact__detail a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.gps-cp .gps-cp-fact__detail a:hover,
+.gps-cp .gps-cp-fact__detail a:focus-visible {
+    color: #fff;
+}
+
 .gps-cp .gps-cp-hero__line {
     display: none;
 }

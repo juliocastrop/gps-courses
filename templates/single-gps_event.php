@@ -102,7 +102,12 @@ get_header();
                     <?php if ($d['ce']) : ?>
                         <li class="gps-cp-fact gps-cp-fact--ce">
                             <?php echo $i('award'); ?>
-                            <span class="gps-cp-fact__body"><span class="gps-cp-fact__label"><?php esc_html_e('CE credits', 'gps-courses'); ?></span><span class="gps-cp-fact__value"><?php echo esc_html(sprintf(__('%s CE', 'gps-courses'), $d['ce'])); ?></span><span class="gps-cp-fact__detail"><?php esc_html_e('PACE approved', 'gps-courses'); ?></span></span>
+                            <span class="gps-cp-fact__body"><span class="gps-cp-fact__label"><?php esc_html_e('CE credits', 'gps-courses'); ?></span><span class="gps-cp-fact__value"><?php echo esc_html(sprintf(__('%s CE', 'gps-courses'), $d['ce'])); ?></span><span class="gps-cp-fact__detail"><?php
+                                $gps_pace_url = class_exists('\GPSC\Topic_Pages') ? \GPSC\Topic_Pages::url('pace-ce-credits') : '';
+                                /* translators: %s: PACE provider ID */
+                                $gps_pace_txt = sprintf(__('PACE · Provider #%s', 'gps-courses'), \GPSC\AI_Search::pace_id());
+                                echo $gps_pace_url ? '<a href="' . esc_url($gps_pace_url) . '">' . esc_html($gps_pace_txt) . '</a>' : esc_html($gps_pace_txt);
+                            ?></span></span>
                         </li>
                     <?php endif; ?>
                     <?php if ($instr) : ?>

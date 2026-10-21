@@ -69,6 +69,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-seminar-page.php';
         require_once GPSC_PATH . 'includes/class-contact-page.php';
         require_once GPSC_PATH . 'includes/class-about-page.php';
+        require_once GPSC_PATH . 'includes/class-topic-pages.php';
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
         require_once GPSC_PATH . 'includes/class-admin-menu.php';
         require_once GPSC_PATH . 'includes/class-admin-lists.php';
@@ -153,6 +154,7 @@ class Plugin {
         Seminar_Page::init();
         Contact_Page::init();
         About_Page::init(); // About page + faculty profiles (/team/<name>/)
+        Topic_Pages::init(); // Explore by topic: evergreen topic pages built from the course data
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates
         Admin_Menu::init();
         Admin_Lists::init();

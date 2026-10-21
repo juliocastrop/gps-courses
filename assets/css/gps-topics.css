@@ -1,0 +1,358 @@
+/**
+ * Topic pages (templates/page-topic.php). Builds on gps-catalog.css: the page
+ * is wrapped in #gps-catalog, so the hero, body, cards and lists come from
+ * there; this file adds the topic-only parts.
+ */
+
+#gps-catalog.gps-topic {
+    --gps-bronze: #8a6d38;
+}
+
+/* hero: text + "at a glance" card */
+#gps-catalog .gps-topic__hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 40px;
+    align-items: center;
+}
+
+#gps-catalog .gps-topic__hero-main {
+    flex: 999 1 520px;
+    min-width: 0;
+}
+
+#gps-catalog .gps-topic__crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 14px;
+    font-size: 13px;
+    color: #c9d3e6;
+}
+
+#gps-catalog .gps-topic__crumbs a {
+    color: #c9d3e6;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#gps-catalog .gps-topic__crumbs a:hover { color: #fff; }
+
+#gps-catalog .gps-topic__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 24px 0 0;
+}
+
+#gps-catalog .gps-topic__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: 10px;
+    font-family: var(--gps-font);
+    font-size: 15px;
+    font-weight: 800;
+    text-decoration: none;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+#gps-catalog .gps-topic__btn--gold { background: var(--gps-gold); color: var(--gps-navy-deep); }
+#gps-catalog .gps-topic__btn--gold:hover,
+#gps-catalog .gps-topic__btn--gold:focus-visible { background: #e9dbbb; color: var(--gps-navy-deep); }
+#gps-catalog .gps-topic__btn--ghost { border: 1.5px solid #fff; color: #fff; }
+#gps-catalog .gps-topic__btn--ghost:hover,
+#gps-catalog .gps-topic__btn--ghost:focus-visible { background: #fff; color: var(--gps-navy-deep); }
+
+#gps-catalog .gps-topic__glance {
+    flex: 1 1 280px;
+    max-width: 380px;
+    padding: 22px;
+    border-radius: 14px;
+    background: #fff;
+    color: var(--gps-navy);
+}
+
+#gps-catalog .gps-topic__glance-title {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--gps-bronze);
+}
+
+#gps-catalog .gps-topic__glance dl { margin: 0; }
+
+#gps-catalog .gps-topic__glance dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--gps-line);
+    font-size: 14px;
+}
+
+#gps-catalog .gps-topic__glance dl > div:first-child { border-top: 0; }
+#gps-catalog .gps-topic__glance dt { color: var(--gps-muted); }
+#gps-catalog .gps-topic__glance dd { margin: 0; font-weight: 700; text-align: right; }
+
+/* answer block */
+#gps-catalog .gps-topic__answer {
+    padding: 26px 28px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line);
+}
+
+#gps-catalog .gps-topic__answer h2 {
+    margin: 0 0 10px;
+    font-family: var(--gps-font);
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: var(--gps-navy);
+}
+
+#gps-catalog .gps-topic__answer p {
+    max-width: 80ch;
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.7;
+}
+
+/* prose */
+#gps-catalog .gps-topic__prose { max-width: 80ch; font-size: 16px; line-height: 1.7; }
+#gps-catalog .gps-topic__prose p { margin: 0 0 12px; }
+#gps-catalog .gps-topic__prose ol,
+#gps-catalog .gps-topic__prose ul { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+#gps-catalog .gps-topic__prose a,
+#gps-catalog .gps-topic__note a { color: var(--gps-blue); font-weight: 600; }
+
+#gps-catalog .gps-topic__note {
+    margin: -6px 0 16px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--gps-muted);
+}
+
+/* people */
+#gps-catalog .gps-topic__people {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+}
+
+#gps-catalog .gps-topic__person {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 16px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line);
+}
+
+#gps-catalog .gps-topic__avatar {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e3e9f2;
+}
+
+#gps-catalog .gps-topic__person-name { margin: 0; font-weight: 800; color: var(--gps-navy); line-height: 1.35; }
+#gps-catalog .gps-topic__person-name a { color: inherit; text-decoration: none; }
+#gps-catalog .gps-topic__person-name a:hover { color: var(--gps-blue); text-decoration: underline; }
+#gps-catalog .gps-topic__person-role { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--gps-muted); }
+
+/* tables */
+#gps-catalog .gps-topic__table-wrap {
+    overflow-x: auto;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line);
+}
+
+#gps-catalog .gps-topic__table {
+    width: 100%;
+    min-width: 560px;
+    margin: 0;
+    border: 0;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+#gps-catalog .gps-topic__table th,
+#gps-catalog .gps-topic__table td {
+    padding: 13px 18px;
+    border: 0;
+    border-top: 1px solid var(--gps-line);
+    text-align: left;
+    vertical-align: top;
+    background: none;
+}
+
+#gps-catalog .gps-topic__table thead th {
+    border-top: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--gps-muted);
+}
+
+#gps-catalog .gps-topic__table a { color: var(--gps-blue); font-weight: 700; }
+
+/* FAQ */
+#gps-catalog .gps-topic__faq { display: grid; gap: 10px; }
+#gps-catalog .gps-topic__faq .gps-catalog__h2 { margin-bottom: 8px; }
+
+#gps-catalog .gps-topic__qa {
+    padding: 0 22px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line);
+}
+
+#gps-catalog .gps-topic__qa summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+    min-height: 56px;
+    padding: 14px 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--gps-navy);
+    cursor: pointer;
+    list-style: none;
+}
+
+#gps-catalog .gps-topic__qa summary::-webkit-details-marker { display: none; }
+
+#gps-catalog .gps-topic__qa summary::after {
+    content: "+";
+    flex: none;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--gps-blue);
+}
+
+#gps-catalog .gps-topic__qa[open] summary::after { content: "–"; }
+#gps-catalog .gps-topic__qa summary:focus-visible { outline: 2px solid var(--gps-blue); outline-offset: 2px; border-radius: 4px; }
+#gps-catalog .gps-topic__qa p { margin: 0 0 18px; font-size: 15px; line-height: 1.65; }
+
+/* topic cards (hub, seminar parts, programs) */
+#gps-catalog .gps-topic__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+}
+
+#gps-catalog .gps-topic__card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 22px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line), 0 14px 30px -24px rgba(18, 38, 74, .5);
+    color: var(--gps-ink);
+    text-decoration: none;
+}
+
+#gps-catalog a.gps-topic__card:hover,
+#gps-catalog a.gps-topic__card:focus-visible { box-shadow: 0 0 0 2px var(--gps-blue); }
+
+#gps-catalog .gps-topic__card-title { font-size: 17px; font-weight: 800; line-height: 1.3; color: var(--gps-navy); }
+#gps-catalog .gps-topic__card-text { font-size: 14px; line-height: 1.55; color: #3b4a63; }
+#gps-catalog .gps-topic__card-meta { margin-top: auto; padding-top: 4px; font-size: 13px; font-weight: 700; color: var(--gps-bronze); }
+
+/* band (CTA strip) */
+#gps-catalog .gps-topic__band {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 24px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 28px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--gps-navy) 0%, var(--gps-navy-deep) 100%);
+    color: #d6deec;
+}
+
+#gps-catalog .gps-topic__band p { margin: 0; }
+#gps-catalog .gps-topic__band-title { font-size: 18px; font-weight: 800; color: #fff; }
+
+/* PACE credential */
+#gps-catalog .gps-topic__credential {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px 24px;
+    align-items: center;
+    padding: 22px 24px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line);
+}
+
+#gps-catalog .gps-topic__credential-logo { width: 220px; max-width: 100%; height: auto; }
+#gps-catalog .gps-topic__credential p { margin: 0; }
+#gps-catalog .gps-topic__credential-title { font-size: 18px; font-weight: 800; color: var(--gps-navy); }
+#gps-catalog .gps-topic__credential-fine { margin-top: 6px !important; font-size: 13px; color: var(--gps-muted); }
+
+/* text + photo */
+#gps-catalog .gps-topic__split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: center;
+}
+
+#gps-catalog .gps-topic__split > .gps-topic__prose { flex: 999 1 420px; min-width: 0; }
+
+#gps-catalog .gps-topic__photo {
+    flex: 1 1 320px;
+    max-width: 520px;
+    width: 100%;
+    height: auto;
+    border-radius: 14px;
+    object-fit: cover;
+}
+
+/* related chips */
+#gps-catalog .gps-topic__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#gps-catalog .gps-topic__chips a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--gps-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gps-navy);
+    text-decoration: none;
+}
+
+#gps-catalog .gps-topic__chips a:hover,
+#gps-catalog .gps-topic__chips a:focus-visible { border-color: var(--gps-blue); color: var(--gps-blue); }
+
+@media (max-width: 600px) {
+    #gps-catalog .gps-topic__glance { max-width: none; }
+    #gps-catalog .gps-topic__answer { padding: 20px; }
+    #gps-catalog .gps-topic__actions .gps-topic__btn { flex: 1 1 100%; }
+}
