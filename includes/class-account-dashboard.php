@@ -215,6 +215,8 @@ class Account_Dashboard {
                     OR t.designated_attendee_id = %d)
                AND t.status = 'valid'
                AND COALESCE(NULLIF(e.meta_value, ''), s.meta_value) >= %s
+               -- not used at an earlier run of the course (checked in before its current dates)
+               AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}gps_attendance a0 WHERE a0.ticket_id = t.id AND DATE(a0.checked_in_at) < LEFT(s.meta_value, 10))
              ORDER BY s.meta_value ASC, (t.designated_attendee_id = %d OR t.attendee_email = %s) DESC, t.id ASC
              LIMIT 1",
             $user_id, $user_id, $user_id, $today, $user_id, $email

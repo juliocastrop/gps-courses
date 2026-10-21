@@ -281,12 +281,22 @@ class Account_Tabs {
                 'directions'  => $loc ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($loc) : '',
                 'days'        => $start ? (int) floor((strtotime($start) - strtotime($today)) / DAY_IN_SECONDS) : null,
             ];
-            if ('' === $start || $end >= $today) {
+            // A ticket checked in before the course's current dates (or with a certificate)
+            // belongs to an earlier run of the course: the course moved to new dates
+            // while the old tickets stayed on it (before editions existed)
+            $used = $r->cert_id || ($r->checked_in_at && '' !== $start && substr((string) $r->checked_in_at, 0, 10) < $start);
+            if ($used) {
+                $day           = substr((string) $r->checked_in_at, 0, 10);
+                $item['when']  = $day ? date_i18n('M j, Y', strtotime($day)) : $item['when'];
+                $item['start'] = $day ?: $start;
+            }
+            if (!$used && ('' === $start || $end >= $today)) {
                 $upcoming[] = $item;
             } else {
                 $past[] = $item;
             }
         }
+        usort($past, function ($a, $b) { return strcmp($b['start'], $a['start']); });
         usort($upcoming, function ($a, $b) {
             if ('' === $a['start'] || '' === $b['start']) {
                 return ('' === $a['start']) - ('' === $b['start']); // dateless last
