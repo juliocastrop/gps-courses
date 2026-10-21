@@ -208,7 +208,7 @@ class Certificates {
                 t.ticket_code,
                 COALESCE(t.designated_attendee_name, t.attendee_name) as user_name,
                 COALESCE(t.designated_attendee_email, t.attendee_email) as user_email,
-                COALESCE(t.designated_attendee_id, t.user_id) as user_id,
+                COALESCE(NULLIF(t.designated_attendee_id, 0), t.user_id) as user_id,
                 a.checked_in_at,
                 c.certificate_path,
                 c.certificate_url,

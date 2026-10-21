@@ -253,7 +253,7 @@ $next  = $gps['next'];
         <section class="gps-panel" aria-labelledby="gps-how-h">
             <div class="gps-panel__h"><h3 id="gps-how-h"><?php esc_html_e('On course day', 'gps-courses'); ?></h3></div>
             <ol class="gps-steps-list">
-                <li><span><b><?php esc_html_e('Bring your QR ticket', 'gps-courses'); ?></b><?php esc_html_e('On your phone or printed. It is in My Tickets and in your confirmation email.', 'gps-courses'); ?></span></li>
+                <li><span><b><?php esc_html_e('Bring your QR ticket', 'gps-courses'); ?></b><?php echo \GPSC\Account_Tabs::enabled() ? esc_html__('On your phone or printed. It is in My Courses and in your confirmation email.', 'gps-courses') : esc_html__('On your phone or printed. It is in My Tickets and in your confirmation email.', 'gps-courses'); ?></span></li>
                 <li><span><b><?php esc_html_e('Check in at the front desk', 'gps-courses'); ?></b><?php esc_html_e('We scan your code when you arrive and record your attendance.', 'gps-courses'); ?></span></li>
                 <li><span><b><?php esc_html_e('Get your certificate', 'gps-courses'); ?></b><?php esc_html_e('After the course we issue your certificate and your CE credits appear here.', 'gps-courses'); ?></span></li>
             </ol>

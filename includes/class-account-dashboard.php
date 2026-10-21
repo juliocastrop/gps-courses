@@ -184,7 +184,7 @@ class Account_Dashboard {
             'recommended'  => self::recommended($user_id, $today),
             'activity'     => self::activity($user_id),
             'courses_url'  => self::courses_url(),
-            'tickets_url'  => wc_get_account_endpoint_url('gps-tickets'),
+            'tickets_url'  => wc_get_account_endpoint_url(Account_Tabs::enabled() ? 'gps-courses' : 'gps-tickets'),
             'help_email'   => apply_filters('gps_account_help_email', get_option('woocommerce_email_from_address') ?: get_option('admin_email')),
         ];
         return apply_filters('gps_account_dashboard_data', $data, $user_id);
@@ -246,7 +246,7 @@ class Account_Dashboard {
             'ce_credits'  => (float) get_post_meta($event_id, '_gps_ce_credits', true),
             'ticket_code' => (string) $row->ticket_code,
             'qr_url'      => self::qr_url((string) $row->qr_code_path),
-            'ticket_url'  => add_query_arg('download_ticket', (int) $row->id, wc_get_account_endpoint_url('gps-tickets')),
+            'ticket_url'  => add_query_arg('download_ticket', (int) $row->id, wc_get_account_endpoint_url('gps-courses')),
             'checked_in'  => $checked_in,
             'calendar'    => self::calendar_url(get_the_title($event_id), $start_date, $end_date, $start_time, $end_time, $location, get_permalink($event_id)),
             'directions'  => $location ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($location) : '',
@@ -254,7 +254,7 @@ class Account_Dashboard {
     }
 
     /** Venue + address on one line. */
-    protected static function event_location($event_id) {
+    public static function event_location($event_id) {
         $venue = (string) get_post_meta($event_id, '_gps_venue', true) ?: (string) get_post_meta($event_id, '_gps_location', true);
         $parts = array_filter([
             (string) get_post_meta($event_id, '_gps_address', true),
@@ -268,7 +268,7 @@ class Account_Dashboard {
         return trim($line);
     }
 
-    protected static function qr_url($path) {
+    public static function qr_url($path) {
         if ($path === '') {
             return '';
         }
@@ -280,7 +280,7 @@ class Account_Dashboard {
     }
 
     /** Google Calendar link in the site's timezone. */
-    protected static function calendar_url($title, $start_date, $end_date, $start_time, $end_time, $location, $url) {
+    public static function calendar_url($title, $start_date, $end_date, $start_time, $end_time, $location, $url) {
         $start = str_replace('-', '', $start_date) . 'T' . self::cal_time($start_time, '090000');
         $end   = str_replace('-', '', $end_date ?: $start_date) . 'T' . self::cal_time($end_time, '170000');
         $args  = [
@@ -445,7 +445,7 @@ class Account_Dashboard {
     }
 
     /** The user's certificates, newest first, with a download link each. */
-    protected static function certificates($user_id) {
+    public static function certificates($user_id) {
         global $wpdb;
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT c.id, c.ticket_id, c.event_id, c.generated_at, p.post_title
