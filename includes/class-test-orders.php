@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) exit;
  *  - by hand: "Test order" box on the order edit screen, or the orders list
  *    bulk actions "Mark as test order" / "Unmark test order";
  *  - automatically when the order is created and its billing email matches
- *    GPS Courses › Settings › General › "Test order emails" (one pattern per
+ *    GPS Courses › Settings › Test orders › "Test order emails" (one pattern per
  *    line: an exact email, '@domain' or any substring such as '+gps').
  *
  * Unmarking by hand stores 'no', so the order is never auto-flagged again.
@@ -229,8 +229,9 @@ class Test_Orders {
      * Settings
      * ============================================================ */
 
+    /** Settings › Test orders card (rendered by Settings, its own group). */
     public static function register_settings() {
-        register_setting('gps_general_settings', self::OPT, [
+        register_setting('gps_test_order_settings', self::OPT, [
             'type'              => 'string',
             'sanitize_callback' => [__CLASS__, 'sanitize_patterns'],
             'default'           => self::DEFAULT_PATTERNS,
@@ -248,23 +249,6 @@ class Test_Orders {
         }
         self::flush();
         return implode("\n", $out);
-    }
-
-    /** Settings › General row (called from Settings::render_general_tab()). */
-    public static function settings_row() {
-        ?>
-        <tr>
-            <th scope="row">
-                <label for="<?php echo esc_attr(self::OPT); ?>"><?php esc_html_e('Test order emails', 'gps-courses'); ?></label>
-            </th>
-            <td>
-                <textarea id="<?php echo esc_attr(self::OPT); ?>" name="<?php echo esc_attr(self::OPT); ?>" rows="6" class="large-text code"><?php echo esc_textarea(get_option(self::OPT, self::DEFAULT_PATTERNS)); ?></textarea>
-                <p class="description">
-                    <?php esc_html_e('New orders whose billing email matches one of these lines are marked as test orders and left out of GPS reports and exports. One per line: an exact email (name@example.com), a domain (@example.com) or any part of the address (+gps). Orders are never marked by amount: $0 orders are real complimentary seats. You can also mark or unmark orders by hand on the order screen or with the orders list bulk actions.', 'gps-courses'); ?>
-                </p>
-            </td>
-        </tr>
-        <?php
     }
 
     /* ============================================================

@@ -407,7 +407,7 @@ class AI_Search_Score {
         if (empty($c['template'])) {
             return self::item('schema', $label, 20, 0, 'course' === $c['type']
                 ? __('This course uses its Elementor page, which has no course schema. Switch it to the GPS template (Page content tab › Page template).', 'gps-courses')
-                : __('The seminar page uses Elementor. Turn on the GPS template in GPS Courses › Settings › Seminar page.', 'gps-courses'));
+                : __('The seminar page uses Elementor. Turn on the GPS design in GPS Courses › Settings › Website pages.', 'gps-courses'));
         }
         // What the page prints (live check), else what the template will print
         if (null === $types) {
@@ -479,9 +479,9 @@ class AI_Search_Score {
         } else {
             $check(null !== $d['next'] || (bool) $d['later'], 3, __('the next session date', 'gps-courses'));
             $check('' !== $d['time'], 2, __('session times', 'gps-courses'));
-            $check('' !== $d['venue'] && '' !== $d['street'], 3, __('location (Settings › Seminar page)', 'gps-courses'));
+            $check('' !== $d['venue'] && '' !== $d['street'], 3, __('address (Settings › Business details)', 'gps-courses'));
             $check($d['price'] > 0, 3, __('tuition price', 'gps-courses'));
-            $check((bool) $d['moderator'], 2, __('moderator (Settings › Seminar page)', 'gps-courses'));
+            $check((bool) $d['moderator'], 2, __('moderator (Settings › Monthly Seminars)', 'gps-courses'));
             $check($d['ce_total'] > 0, 2, __('CE credits', 'gps-courses'));
         }
         /* translators: %s: missing facts */
@@ -587,7 +587,7 @@ class AI_Search_Score {
         $n = count($c['d']['faqs']);
         return self::item('faq', $label, 10, $n >= 4 ? 1 : ($n ? 0.5 : 0), 'course' === $c['type']
             ? __('Add course questions in the Page content tab (the site-wide FAQs count too).', 'gps-courses')
-            : __('Add policies in GPS Courses › Settings › Seminar page.', 'gps-courses'));
+            : __('Add policies in GPS Courses › Settings › Monthly Seminars.', 'gps-courses'));
     }
 
     /** 7. Title, meta description, one H1, ordered headings. */

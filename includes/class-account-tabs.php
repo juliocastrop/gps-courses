@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) exit;
  *    and the credit history;
  *  - Addresses (myaccount/my-address.php) as cards.
  *
- * Reversible: GPS Courses › Settings › Course page › "My Account tabs" =
+ * Reversible: GPS Courses › Settings › Website pages › "My Account" =
  * Classic (default) | GPS design. Administrators can preview with
  * ?gps_account_v2=1 and see a customer's tabs with ?gps_view_as=<user id>.
  */
@@ -41,7 +41,6 @@ class Account_Tabs {
             return $classes;
         });
         add_action('admin_init', [__CLASS__, 'register_settings']);
-        add_action('gpsc_course_page_settings_rows', [__CLASS__, 'settings_rows']);
     }
 
     /* ============================================================
@@ -184,35 +183,14 @@ class Account_Tabs {
     }
 
     /* ============================================================
-     * Settings (row in Settings › Course page)
+     * Settings (Settings › Website pages, rendered by Settings)
      * ============================================================ */
 
     public static function register_settings() {
-        register_setting('gps_course_page_settings', self::OPT, [
+        register_setting('gps_site_pages_settings', self::OPT, [
             'type' => 'string', 'default' => 'classic',
             'sanitize_callback' => function ($v) { return 'gps' === $v ? 'gps' : 'classic'; },
         ]);
-    }
-
-    public static function settings_rows() {
-        $mode = self::site_mode();
-        ?>
-        <tr>
-            <th scope="row"><label for="gps-account-tabs"><?php esc_html_e('My Account tabs', 'gps-courses'); ?></label></th>
-            <td>
-                <select id="gps-account-tabs" name="<?php echo esc_attr(self::OPT); ?>">
-                    <option value="classic" <?php selected($mode, 'classic'); ?>><?php esc_html_e('Classic tables (5 tabs)', 'gps-courses'); ?></option>
-                    <option value="gps" <?php selected($mode, 'gps'); ?>><?php esc_html_e('GPS design (My Courses, Monthly Seminars, CE Credits & Certificates)', 'gps-courses'); ?></option>
-                </select>
-                <p class="description">
-                    <?php esc_html_e('GPS design: My Tickets and Attendance History move into My Courses (their links redirect there). Administrators: add ?gps_account_v2=1 to preview and ?gps_view_as=<user ID> to see a customer\'s tabs.', 'gps-courses'); ?>
-                    <?php if (function_exists('wc_get_account_endpoint_url')) : ?>
-                        <a href="<?php echo esc_url(add_query_arg(self::QUERY_ARG, '1', wc_get_account_endpoint_url('gps-courses'))); ?>" target="_blank" rel="noopener"><?php esc_html_e('Preview', 'gps-courses'); ?></a>
-                    <?php endif; ?>
-                </p>
-            </td>
-        </tr>
-        <?php
     }
 
     /* ============================================================

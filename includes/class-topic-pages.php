@@ -238,6 +238,12 @@ class Topic_Pages {
         return ($id && 'publish' === get_post_status($id)) ? $id : 0;
     }
 
+    /** Page marked with a topic in any status (published, draft...), or 0 (Settings › Website pages). */
+    public static function any_page_id($key) {
+        $map = self::map();
+        return isset($map[$key]) ? (int) $map[$key] : 0;
+    }
+
     /** Link to a published topic page, or ''. */
     public static function url($key) {
         $id = self::page_id($key);
@@ -629,7 +635,8 @@ class Topic_Pages {
             /* translators: 1: sessions, 2: moderator, 3: CE per session, 4: CE total, 5: tuition, 6: address */
             __('Yes. GPS Monthly Seminars is a %1$d-session study club, one evening a month%2$s, with %3$s PACE CE credits per session (%4$s CE in total) for a tuition of %5$s. Members join at any time; membership starts at the next session. Sessions are held at %6$s (Atlanta metro).', 'gps-courses'),
             $sessions,
-            $mod ? ' ' . sprintf(__('moderated by %s', 'gps-courses'), $mod) : '',
+            /* translators: %s: moderator */
+            $mod ? ', ' . sprintf(__('moderated by %s', 'gps-courses'), $mod) : '',
             $per, $total, self::money($tuition),
             trim(self::location()['street'] . ', ' . self::location()['short'], ', ')
         );

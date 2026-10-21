@@ -590,12 +590,22 @@ class Receipts {
         $c     = self::palette();
         $total = $pdf->getNumPages();
 
-        $company = self::clean_text(get_option('gps_company_name'))    ?: 'GPS Dental Training';
-        $email   = self::clean_text(get_option('gps_company_email'))   ?: 'info@gpsdentaltraining.com';
-        $phone   = self::clean_text(get_option('gps_company_phone'))   ?: '';
-        $address = (string) get_option('gps_company_address');
-        $address = self::clean_text(preg_replace('/\s*\R\s*/', ', ', $address));
-        $contact = array_filter([$address, $phone, $email]);
+        // Settings › Business details: public / legal name, public contact email and
+        // the address (the Monthly Seminars location). No phone: GPS publishes none.
+        $company = self::clean_text(get_option('gps_company_name', 'GPS Dental Training')) ?: 'GPS Dental Training';
+        $legal   = self::clean_text(get_option('gps_company_legal_name', 'GPS Dental Training LLC')) ?: $company;
+        $email   = class_exists(__NAMESPACE__ . '\\Course_Page') ? Course_Page::contact_email() : '';
+        $email   = self::clean_text($email) ?: (self::clean_text(get_option('gps_company_email')) ?: 'gpsdentaltraining@gaprostho.com');
+        $lines   = class_exists(__NAMESPACE__ . '\\Seminar_Page')
+            ? preg_split('/\R/', (string) get_option(Seminar_Page::OPT_LOCATION, Seminar_Page::default_location()))
+            : preg_split('/\R/', (string) get_option('gps_company_address'));
+        $lines   = array_values(array_filter(array_map('trim', (array) $lines), 'strlen'));
+        // The venue line repeats the name printed above it
+        if (count($lines) > 1 && in_array(strtolower($lines[0]), [strtolower($company), strtolower($legal)], true)) {
+            array_shift($lines);
+        }
+        $address = self::clean_text(implode(', ', $lines));
+        $contact = array_filter([$address, $email]);
 
         for ($p = 1; $p <= $total; $p++) {
             $pdf->setPage($p);
@@ -607,7 +617,7 @@ class Receipts {
             $pdf->SetTextColor(255, 255, 255);
             $pdf->SetFont('helvetica', 'B', 9.5);
             $pdf->SetXY(15, $fy + 4.5);
-            $pdf->Cell($W - 30, 5, strtoupper($company), 0, 0, 'C');
+            $pdf->Cell($W - 30, 5, strtoupper($legal), 0, 0, 'C');
 
             $pdf->SetFont('helvetica', '', 8.5);
             $pdf->SetTextColor(180, 195, 215);

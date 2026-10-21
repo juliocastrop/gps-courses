@@ -284,8 +284,10 @@ class Seminar_Page {
     }
 
     public static function register_settings() {
-        $group = 'gps_seminar_page_settings';
-        register_setting($group, self::OPT_TEMPLATE, [
+        // Each option is registered in the group of the Settings card that renders it
+        // (options.php resets every option of the posted group that is not in the form)
+        $group = 'gps_seminar_page_settings'; // Settings › Monthly Seminars
+        register_setting('gps_site_pages_settings', self::OPT_TEMPLATE, [ // Settings › Website pages
             'type' => 'string', 'default' => 'elementor',
             'sanitize_callback' => function ($v) { return 'gps' === $v ? 'gps' : 'elementor'; },
         ]);
@@ -300,19 +302,21 @@ class Seminar_Page {
             'type' => 'string', 'default' => self::default_topics(),
             'sanitize_callback' => 'sanitize_textarea_field',
         ]);
-        register_setting($group, self::OPT_LOCATION, [
+        register_setting('gps_general_settings', self::OPT_LOCATION, [ // Settings › Business details (the address)
             'type' => 'string', 'default' => self::default_location(),
             'sanitize_callback' => 'sanitize_textarea_field',
         ]);
         register_setting($group, self::OPT_FAQS, [
             'type' => 'array',
-            'sanitize_callback' => ['\\GPSC\\Course_Page', 'sanitize_faqs_input'],
+            'sanitize_callback' => ['\GPSC\Course_Page', 'sanitize_faqs_input'],
         ]);
     }
 
-    /** Settings → Seminar page tab (rendered by Settings::render_settings_page). */
+    /**
+     * Settings › Monthly Seminars card (rendered by Settings::render_settings_page).
+     * The template switch is in Website pages and the location (the address) in Business details.
+     */
     public static function render_settings_tab() {
-        $mode      = self::site_mode();
         $moderator = self::moderator_id();
         $speakers  = get_posts([
             'post_type'   => 'gps_speaker',
@@ -321,67 +325,40 @@ class Seminar_Page {
             'orderby'     => 'title',
             'order'       => 'ASC',
         ]);
-        $products = [];
-        global $wpdb;
-        foreach ((array) $wpdb->get_col("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_gps_seminar_id' AND meta_value <> ''") as $pid) {
-            if ('product' === get_post_type((int) $pid) && 'publish' === get_post_status((int) $pid)) {
-                $products[] = (int) $pid;
-            }
-        }
+
+        Settings::card_start('seminars', __('Monthly Seminars', 'gps-courses'), __('What the Monthly Seminars page shows: the moderator, the topics and the program policies.', 'gps-courses'));
+        Settings::form_start('gps_seminar_page_settings');
         ?>
-        <form method="post" action="options.php" class="gps-cp-settings">
-            <?php settings_fields('gps_seminar_page_settings'); ?>
-            <table class="form-table" role="presentation">
-                <tr>
-                    <th scope="row"><label for="gps-seminar-template"><?php esc_html_e('Seminar page template', 'gps-courses'); ?></label></th>
-                    <td>
-                        <select id="gps-seminar-template" name="<?php echo esc_attr(self::OPT_TEMPLATE); ?>">
-                            <option value="elementor" <?php selected($mode, 'elementor'); ?>><?php esc_html_e('Elementor (current product page)', 'gps-courses'); ?></option>
-                            <option value="gps" <?php selected($mode, 'gps'); ?>><?php esc_html_e('GPS template (built from the seminar data)', 'gps-courses'); ?></option>
-                        </select>
-                        <p class="description"><?php esc_html_e('Applies only to WooCommerce products linked to a monthly seminar. Editors can preview the GPS template by adding ?gps_seminar_template=1 to the product address (=0 shows the Elementor page).', 'gps-courses'); ?></p>
-                        <?php foreach ($products as $pid) : ?>
-                            <p><a href="<?php echo esc_url(add_query_arg(self::QUERY_ARG, '1', get_permalink($pid))); ?>" target="_blank" rel="noopener"><?php echo esc_html(sprintf(__('Preview: %s', 'gps-courses'), get_the_title($pid))); ?></a></p>
-                        <?php endforeach; ?>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="gps-seminar-moderator"><?php esc_html_e('Moderator', 'gps-courses'); ?></label></th>
-                    <td>
-                        <select id="gps-seminar-moderator" name="<?php echo esc_attr(self::OPT_MODERATOR); ?>">
-                            <option value="0"><?php esc_html_e('— None —', 'gps-courses'); ?></option>
-                            <?php foreach ($speakers as $sp) : ?>
-                                <option value="<?php echo (int) $sp->ID; ?>" <?php selected($moderator, (int) $sp->ID); ?>><?php echo esc_html(get_the_title($sp)); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <p class="description"><?php esc_html_e('Photo, title and bio come from the Speaker profile.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="gps-seminar-topics"><?php esc_html_e('Seminar topics', 'gps-courses'); ?></label></th>
-                    <td>
-                        <textarea id="gps-seminar-topics" name="<?php echo esc_attr(self::OPT_TOPICS); ?>" rows="5" class="large-text"><?php echo esc_textarea((string) get_option(self::OPT_TOPICS, self::default_topics())); ?></textarea>
-                        <p class="description"><?php esc_html_e('One topic per line: Title | short description (the description is optional).', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="gps-seminar-location"><?php esc_html_e('Location', 'gps-courses'); ?></label></th>
-                    <td>
-                        <textarea id="gps-seminar-location" name="<?php echo esc_attr(self::OPT_LOCATION); ?>" rows="3" class="large-text"><?php echo esc_textarea((string) get_option(self::OPT_LOCATION, self::default_location())); ?></textarea>
-                        <p class="description"><?php esc_html_e('Three lines: venue name, street address, city / state / ZIP. The map searches the street address and city.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><?php esc_html_e('Program policies (FAQ)', 'gps-courses'); ?></th>
-                    <td>
-                        <?php Course_Page::render_faq_editor(self::OPT_FAQS . '[q][]', self::OPT_FAQS . '[a][]', self::default_faqs(), 'gps-seminar-faqs'); ?>
-                        <p class="description"><?php esc_html_e('Placeholders: {contact_email}, {tuition}, {ce_credits}.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-            </table>
-            <?php submit_button(); ?>
-        </form>
+        <div class="gps-set-field">
+            <label for="gps-seminar-moderator"><?php esc_html_e('Moderator', 'gps-courses'); ?></label>
+            <select id="gps-seminar-moderator" name="<?php echo esc_attr(self::OPT_MODERATOR); ?>" aria-describedby="gps-seminar-moderator-help">
+                <option value="0"><?php esc_html_e('— None —', 'gps-courses'); ?></option>
+                <?php foreach ($speakers as $sp) : ?>
+                    <option value="<?php echo (int) $sp->ID; ?>" <?php selected($moderator, (int) $sp->ID); ?>><?php echo esc_html(get_the_title($sp)); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <p class="gps-set-help" id="gps-seminar-moderator-help"><?php esc_html_e('Photo, title and bio come from the Speaker profile.', 'gps-courses'); ?></p>
+        </div>
+        <div class="gps-set-field">
+            <label for="gps-seminar-topics"><?php esc_html_e('Seminar topics', 'gps-courses'); ?></label>
+            <textarea id="gps-seminar-topics" name="<?php echo esc_attr(self::OPT_TOPICS); ?>" rows="5" aria-describedby="gps-seminar-topics-help"><?php echo esc_textarea((string) get_option(self::OPT_TOPICS, self::default_topics())); ?></textarea>
+            <p class="gps-set-help" id="gps-seminar-topics-help"><?php esc_html_e('One topic per line: Title | short description (the description is optional).', 'gps-courses'); ?></p>
+        </div>
+        <div class="gps-set-field gps-set-field--static">
+            <span class="gps-set-label"><?php esc_html_e('Location', 'gps-courses'); ?></span>
+            <p class="gps-set-static">
+                <?php echo esc_html(implode(', ', array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) get_option(self::OPT_LOCATION, self::default_location())))))); ?>
+                <a href="<?php echo esc_url(Settings::url('business')); ?>"><?php esc_html_e('Edit in Business details', 'gps-courses'); ?></a>
+            </p>
+        </div>
+        <div class="gps-set-field" role="group" aria-labelledby="gps-seminar-faqs-label" aria-describedby="gps-seminar-faqs-help">
+            <span class="gps-set-label" id="gps-seminar-faqs-label"><?php esc_html_e('Program policies (FAQ)', 'gps-courses'); ?></span>
+            <?php Course_Page::render_faq_editor(self::OPT_FAQS . '[q][]', self::OPT_FAQS . '[a][]', self::default_faqs(), 'gps-seminar-faqs'); ?>
+            <p class="gps-set-help" id="gps-seminar-faqs-help"><?php esc_html_e('Placeholders: {contact_email}, {tuition}, {ce_credits}.', 'gps-courses'); ?></p>
+        </div>
         <?php
+        Settings::form_end(__('Save Monthly Seminars', 'gps-courses'));
+        Settings::card_end();
     }
 
     /* ============================================================

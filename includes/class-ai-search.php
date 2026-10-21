@@ -51,7 +51,7 @@ class AI_Search {
         add_action('gpsc_seminar_sessions_changed', [__CLASS__, 'touch_seminar_product'], 50);
 
         // Texts that llms.txt quotes: rebuild it when they change
-        foreach (['gps_contact_email', 'gps_default_faqs', 'gps_refund_policy', 'gps_seminar_faqs', 'gps_seminar_location', 'gps_seminar_topics', 'gps_seminar_moderator'] as $opt) {
+        foreach (['gps_contact_email', 'gps_company_legal_name', 'gps_default_faqs', 'gps_refund_policy', 'gps_seminar_faqs', 'gps_seminar_location', 'gps_seminar_topics', 'gps_seminar_moderator'] as $opt) {
             add_action('update_option_' . $opt, [__NAMESPACE__ . '\\Course_Catalog', 'bump']);
             add_action('add_option_' . $opt, [__NAMESPACE__ . '\\Course_Catalog', 'bump']);
         }
@@ -680,7 +680,7 @@ class AI_Search {
         }
         // Who GPS is, so AI assistants tell it apart from other "GPS" dental brands
         if (empty($data['legalName'])) {
-            $data['legalName'] = apply_filters('gpsc_org_legal_name', 'GPS Dental Training LLC');
+            $data['legalName'] = apply_filters('gpsc_org_legal_name', trim((string) get_option('gps_company_legal_name', '')) ?: 'GPS Dental Training LLC'); // Settings › Business details
         }
         $alt = (array) apply_filters('gpsc_org_alternate_names', ['Georgia Prosthodontics Study Club', 'GPS Dental Training Center']);
         $data['alternateName'] = array_values(array_unique(array_merge(isset($data['alternateName']) ? (array) $data['alternateName'] : [], $alt)));

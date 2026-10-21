@@ -896,8 +896,10 @@ class Woo {
 
         $sent = self::send_order_status_test();
 
-        // Redirect with result
-        $redirect_url = admin_url('edit.php?post_type=shop_order');
+        // Redirect with result (back to Settings › Purchase notifications when sent from there)
+        $redirect_url = isset($_GET['gps_return']) && 'settings' === $_GET['gps_return']
+            ? admin_url('admin.php?page=gps-settings&section=notifications')
+            : admin_url('edit.php?post_type=shop_order');
         if ($sent) {
             $redirect_url = add_query_arg('gps_test_email_sent', '1', $redirect_url);
         } else {

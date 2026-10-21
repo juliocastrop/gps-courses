@@ -311,8 +311,10 @@ class Course_Page {
     }
 
     public static function register_settings() {
-        $group = 'gps_course_page_settings';
-        register_setting($group, self::OPT_TEMPLATE, [
+        // Each option is registered in the group of the Settings card that renders it
+        // (options.php resets every option of the posted group that is not in the form)
+        $group = 'gps_course_page_settings'; // Settings › Course defaults
+        register_setting('gps_site_pages_settings', self::OPT_TEMPLATE, [ // Settings › Website pages
             'type' => 'string', 'default' => 'elementor',
             'sanitize_callback' => function ($v) { return 'gps' === $v ? 'gps' : 'elementor'; },
         ]);
@@ -328,7 +330,7 @@ class Course_Page {
             'type' => 'array',
             'sanitize_callback' => [__CLASS__, 'sanitize_ids'],
         ]);
-        register_setting($group, self::OPT_CONTACT, [
+        register_setting('gps_general_settings', self::OPT_CONTACT, [ // Settings › Business details
             'type' => 'string', 'default' => self::DEFAULT_CONTACT,
             'sanitize_callback' => function ($v) {
                 $v = sanitize_email((string) $v);
@@ -337,77 +339,57 @@ class Course_Page {
         ]);
     }
 
-    /** Settings → Course page tab (rendered by Settings::render_settings_page). */
+    /**
+     * Settings › Course defaults card (rendered by Settings::render_settings_page).
+     * The template switch is in Website pages and the contact email in Business details.
+     */
     public static function render_settings_tab() {
-        $mode     = self::site_mode();
         $refund   = (string) get_option(self::OPT_REFUND, self::default_refund_text());
         $faqs     = self::default_faqs();
         $sponsors = self::sanitize_ids(get_option(self::OPT_SPONSORS, []));
         $all      = self::all_sponsors();
         $key_set  = '' !== trim((string) get_option('gps_google_maps_api_key', ''));
+
+        Settings::card_start('course-defaults', __('Course defaults', 'gps-courses'), __('What every course page shows unless the course sets its own.', 'gps-courses'));
+        Settings::form_start('gps_course_page_settings');
         ?>
-        <form method="post" action="options.php" class="gps-cp-settings">
-            <?php settings_fields('gps_course_page_settings'); ?>
-            <table class="form-table" role="presentation">
-                <tr>
-                    <th scope="row"><label for="gps-course-template"><?php esc_html_e('Course page template', 'gps-courses'); ?></label></th>
-                    <td>
-                        <select id="gps-course-template" name="<?php echo esc_attr(self::OPT_TEMPLATE); ?>">
-                            <option value="elementor" <?php selected($mode, 'elementor'); ?>><?php esc_html_e('Elementor (current page of each course)', 'gps-courses'); ?></option>
-                            <option value="gps" <?php selected($mode, 'gps'); ?>><?php esc_html_e('GPS template (built from the course data)', 'gps-courses'); ?></option>
-                        </select>
-                        <p class="description"><?php esc_html_e('Each course can override this in its "Page content" tab. Editors can preview the GPS template on any course by adding ?gps_course_template=1 to its address (=0 shows the Elementor page).', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="gps-refund-policy"><?php esc_html_e('Default refund policy', 'gps-courses'); ?></label></th>
-                    <td>
-                        <textarea id="gps-refund-policy" name="<?php echo esc_attr(self::OPT_REFUND); ?>" rows="4" class="large-text"><?php echo esc_textarea($refund); ?></textarea>
-                        <p class="description"><?php esc_html_e('One rule per line. Shown in the registration card, the Ticket Selector widget and wherever {refund_policy} is used in a FAQ answer. A course can use its own policy.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><?php esc_html_e('Site-wide FAQs', 'gps-courses'); ?></th>
-                    <td>
-                        <?php self::render_faq_editor(self::OPT_FAQS . '[q][]', self::OPT_FAQS . '[a][]', $faqs, 'gps-site-faqs'); ?>
-                        <p class="description"><?php esc_html_e('Shown first on every course page (a course can turn them off). Placeholders: {ce_credits}, {course}, {dates}, {venue}, {refund_policy}, {contact_email}. A question whose answer uses {ce_credits} is skipped on courses without CE credits.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><?php esc_html_e('Default sponsors', 'gps-courses'); ?></th>
-                    <td>
-                        <?php self::render_sponsor_checkboxes(self::OPT_SPONSORS . '[]', $sponsors, $all); ?>
-                        <p class="description">
-                            <?php esc_html_e('Logos in the sponsor strip of every course set to "Site default sponsors".', 'gps-courses'); ?>
-                            <a href="<?php echo esc_url(admin_url('edit.php?post_type=gps_sponsor')); ?>"><?php esc_html_e('Manage sponsors', 'gps-courses'); ?></a>
-                        </p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="gps-contact-email"><?php esc_html_e('Contact email', 'gps-courses'); ?></label></th>
-                    <td>
-                        <input type="email" id="gps-contact-email" name="<?php echo esc_attr(self::OPT_CONTACT); ?>" value="<?php echo esc_attr(self::contact_email()); ?>" class="regular-text">
-                        <p class="description"><?php esc_html_e('"Questions?" address in the Location section.', 'gps-courses'); ?></p>
-                    </td>
-                </tr>
-                <?php do_action('gpsc_course_page_settings_rows'); // Contact_Page adds its rows ?>
-                <tr>
-                    <th scope="row"><?php esc_html_e('Map', 'gps-courses'); ?></th>
-                    <td>
-                        <p class="description">
-                            <?php
-                            echo $key_set
-                                ? esc_html__('A Google Maps API key is set (General tab): course pages show an embedded map. The key needs the "Maps Embed API" enabled.', 'gps-courses')
-                                : esc_html__('No Google Maps API key (General tab): course pages show a "View on Google Maps" card instead of an embedded map.', 'gps-courses');
-                            ?>
-                            <a href="<?php echo esc_url(admin_url('admin.php?page=gps-settings&tab=general')); ?>"><?php esc_html_e('General settings', 'gps-courses'); ?></a>
-                        </p>
-                    </td>
-                </tr>
+        <div class="gps-set-field">
+            <label for="gps-refund-policy"><?php esc_html_e('Default refund policy', 'gps-courses'); ?></label>
+            <textarea id="gps-refund-policy" name="<?php echo esc_attr(self::OPT_REFUND); ?>" rows="4" aria-describedby="gps-refund-policy-help"><?php echo esc_textarea($refund); ?></textarea>
+            <p class="gps-set-help" id="gps-refund-policy-help"><?php esc_html_e('One rule per line. Shown in the registration card, the Ticket Selector widget and wherever {refund_policy} is used in a FAQ answer. A course can use its own policy.', 'gps-courses'); ?></p>
+        </div>
+        <div class="gps-set-field" role="group" aria-labelledby="gps-site-faqs-label" aria-describedby="gps-site-faqs-help">
+            <span class="gps-set-label" id="gps-site-faqs-label"><?php esc_html_e('Site-wide FAQs', 'gps-courses'); ?></span>
+            <?php self::render_faq_editor(self::OPT_FAQS . '[q][]', self::OPT_FAQS . '[a][]', $faqs, 'gps-site-faqs'); ?>
+            <p class="gps-set-help" id="gps-site-faqs-help"><?php esc_html_e('Shown first on every course page (a course can turn them off). Placeholders: {ce_credits}, {course}, {dates}, {venue}, {refund_policy}, {contact_email}. A question whose answer uses {ce_credits} is skipped on courses without CE credits.', 'gps-courses'); ?></p>
+        </div>
+        <fieldset class="gps-set-field" aria-describedby="gps-default-sponsors-help">
+            <legend class="gps-set-label"><?php esc_html_e('Default sponsors', 'gps-courses'); ?></legend>
+            <?php self::render_sponsor_checkboxes(self::OPT_SPONSORS . '[]', $sponsors, $all); ?>
+            <p class="gps-set-help" id="gps-default-sponsors-help">
+                <?php esc_html_e('Logos in the sponsor strip of every course set to "Site default sponsors".', 'gps-courses'); ?>
+                <a href="<?php echo esc_url(admin_url('edit.php?post_type=gps_sponsor')); ?>"><?php esc_html_e('Manage sponsors', 'gps-courses'); ?></a>
+            </p>
+        </fieldset>
+        <?php if (has_action('gpsc_course_page_settings_rows')) : // Rows added by other code (table rows, same group) ?>
+            <table class="form-table gps-set-legacy" role="presentation">
+                <?php do_action('gpsc_course_page_settings_rows'); ?>
             </table>
-            <?php submit_button(); ?>
-        </form>
+        <?php endif; ?>
+        <div class="gps-set-field gps-set-field--static">
+            <span class="gps-set-label"><?php esc_html_e('Map', 'gps-courses'); ?></span>
+            <p class="gps-set-static">
+                <?php
+                echo $key_set
+                    ? esc_html__('A Google Maps API key is set: course pages show an embedded map. The key needs the "Maps Embed API" enabled.', 'gps-courses')
+                    : esc_html__('No Google Maps API key: course pages show a "View on Google Maps" card instead of an embedded map.', 'gps-courses');
+                ?>
+                <a href="<?php echo esc_url(Settings::url('business')); ?>"><?php esc_html_e('Business details', 'gps-courses'); ?></a>
+            </p>
+        </div>
         <?php
+        Settings::form_end(__('Save course defaults', 'gps-courses'));
+        Settings::card_end();
     }
 
     /* ============================================================
@@ -899,7 +881,7 @@ class Course_Page {
                         /* translators: %d: number of site-wide questions */
                         echo esc_html(sprintf(__('Show the %d site-wide questions first', 'gps-courses'), count($site_faqs)));
                         ?>
-                        <a href="<?php echo esc_url(admin_url('admin.php?page=gps-settings&tab=course_page')); ?>"><?php esc_html_e('Edit site-wide questions', 'gps-courses'); ?></a>
+                        <a href="<?php echo esc_url(admin_url('admin.php?page=gps-settings&section=course-defaults')); ?>"><?php esc_html_e('Edit site-wide questions', 'gps-courses'); ?></a>
                     </label>
                     <?php foreach ($site_faqs as $row): ?>
                         <div class="gps-pc-faq gps-pc-faq--site"><span></span><span><?php echo esc_html($row['q']); ?> <em>(<?php esc_html_e('site-wide', 'gps-courses'); ?>)</em></span><span></span></div>

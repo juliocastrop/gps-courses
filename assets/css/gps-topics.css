@@ -8,6 +8,11 @@
     --gps-bronze: #8a6d38;
 }
 
+/* grid items may shrink below their content (wide tables scroll in their box) */
+#gps-catalog.gps-topic .gps-catalog__body > * {
+    min-width: 0;
+}
+
 /* hero: text + "at a glance" card */
 #gps-catalog .gps-topic__hero {
     display: flex;

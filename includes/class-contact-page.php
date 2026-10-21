@@ -7,10 +7,10 @@ if (!defined('ABSPATH')) exit;
  * Contact page served by the plugin (templates/page-contact.php) instead of
  * its Elementor document, in the course page design. The form stays the
  * Fluent Forms contact form (shared look from gps-forms.css); email and
- * address come from the existing settings (Course page › Contact email,
- * Seminar page › Location).
+ * address come from the existing settings (Settings › Business details:
+ * public contact email and address).
  *
- * Reversible: GPS Courses › Settings › Course page › "Contact page" =
+ * Reversible: GPS Courses › Settings › Website pages › "Contact page" =
  * Elementor (default) | GPS template; editors can preview with
  * ?gps_contact_template=1 / =0 (never cached).
  */
@@ -32,7 +32,6 @@ class Contact_Page {
         add_action('wp_enqueue_scripts', [__CLASS__, 'skip_elementor_post_css'], 999);
         add_filter('body_class', [__CLASS__, 'body_class']);
         add_action('admin_init', [__CLASS__, 'register_settings']);
-        add_action('gpsc_course_page_settings_rows', [__CLASS__, 'settings_rows']);
         // Fluent Forms prints its styles in <head> only when it sees the form in the
         // post content (Elementor's widget did that before): ask for them here
         add_filter('fluentform/load_styles', function ($load) { return $load || self::is_active(); });
@@ -151,43 +150,18 @@ class Contact_Page {
     }
 
     /* ============================================================
-     * Settings (rows in Settings › Course page)
+     * Settings (Settings › Website pages, rendered by Settings)
      * ============================================================ */
 
     public static function register_settings() {
-        register_setting('gps_course_page_settings', self::OPT_TEMPLATE, [
+        register_setting('gps_site_pages_settings', self::OPT_TEMPLATE, [
             'type' => 'string', 'default' => 'elementor',
             'sanitize_callback' => function ($v) { return 'gps' === $v ? 'gps' : 'elementor'; },
         ]);
-        register_setting('gps_course_page_settings', self::OPT_FORM, [
+        register_setting('gps_site_pages_settings', self::OPT_FORM, [
             'type' => 'integer', 'default' => self::DEFAULT_FORM,
             'sanitize_callback' => function ($v) { $v = absint($v); return $v ?: self::DEFAULT_FORM; },
         ]);
-    }
-
-    public static function settings_rows() {
-        $mode = self::site_mode();
-        $id   = self::page_id();
-        ?>
-        <tr>
-            <th scope="row"><label for="gps-contact-template"><?php esc_html_e('Contact page', 'gps-courses'); ?></label></th>
-            <td>
-                <select id="gps-contact-template" name="<?php echo esc_attr(self::OPT_TEMPLATE); ?>">
-                    <option value="elementor" <?php selected($mode, 'elementor'); ?>><?php esc_html_e('Elementor (current page)', 'gps-courses'); ?></option>
-                    <option value="gps" <?php selected($mode, 'gps'); ?>><?php esc_html_e('GPS template (course page design)', 'gps-courses'); ?></option>
-                </select>
-                <label style="margin-left:12px"><?php esc_html_e('Fluent Forms form ID', 'gps-courses'); ?>
-                    <input type="number" min="1" name="<?php echo esc_attr(self::OPT_FORM); ?>" value="<?php echo (int) get_option(self::OPT_FORM, self::DEFAULT_FORM); ?>" class="small-text">
-                </label>
-                <p class="description">
-                    <?php esc_html_e('Email and address come from "Contact email" above and Settings › Seminar page › Location.', 'gps-courses'); ?>
-                    <?php if ($id) : ?>
-                        <a href="<?php echo esc_url(add_query_arg(self::QUERY_ARG, '1', get_permalink($id))); ?>" target="_blank" rel="noopener"><?php esc_html_e('Preview the GPS template', 'gps-courses'); ?></a>
-                    <?php endif; ?>
-                </p>
-            </td>
-        </tr>
-        <?php
     }
 
     /* ============================================================

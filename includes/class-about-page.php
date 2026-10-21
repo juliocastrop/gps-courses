@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) exit;
  *    "show in The Team", and the old Elementor profile page that now
  *    redirects to it).
  *
- * Reversible: GPS Courses › Settings › Course page › "About & faculty pages"
+ * Reversible: GPS Courses › Settings › Website pages › "About & faculty profiles"
  * = Elementor (default) | GPS template. While it is Elementor, speaker
  * profiles send visitors to the About page and the old profile pages stay as
  * they are. Editors can preview with ?gps_about_template=1 / =0 (never cached).
@@ -51,7 +51,6 @@ class About_Page {
         add_filter('body_class', [__CLASS__, 'body_class']);
         add_action('wp_head', [__CLASS__, 'person_json_ld'], 30);
         add_action('admin_init', [__CLASS__, 'register_settings']);
-        add_action('gpsc_course_page_settings_rows', [__CLASS__, 'settings_rows']);
         add_action('add_meta_boxes', [__CLASS__, 'add_meta_box']);
         add_action('save_post_gps_speaker', [__CLASS__, 'save_meta_box'], 20);
         // Yoast: profiles in the sitemap only while they are served; the old pages never
@@ -290,49 +289,20 @@ class About_Page {
     }
 
     /* ============================================================
-     * Settings (rows in Settings › Course page)
+     * Settings (Settings › Website pages, rendered by Settings)
      * ============================================================ */
 
     public static function register_settings() {
-        register_setting('gps_course_page_settings', self::OPT_TEMPLATE, [
+        register_setting('gps_site_pages_settings', self::OPT_TEMPLATE, [
             'type' => 'string', 'default' => 'elementor',
             'sanitize_callback' => function ($v) { return 'gps' === $v ? 'gps' : 'elementor'; },
         ]);
         foreach ([self::OPT_FACILITY, self::OPT_WIDE] as $opt) {
-            register_setting('gps_course_page_settings', $opt, [
+            register_setting('gps_site_pages_settings', $opt, [
                 'type' => 'integer', 'default' => 0,
                 'sanitize_callback' => function ($v) { $v = absint($v); return ($v && wp_attachment_is_image($v)) ? $v : 0; },
             ]);
         }
-    }
-
-    public static function settings_rows() {
-        $mode = self::site_mode();
-        $id   = self::page_id();
-        ?>
-        <tr>
-            <th scope="row"><label for="gps-about-template"><?php esc_html_e('About & faculty pages', 'gps-courses'); ?></label></th>
-            <td>
-                <select id="gps-about-template" name="<?php echo esc_attr(self::OPT_TEMPLATE); ?>">
-                    <option value="elementor" <?php selected($mode, 'elementor'); ?>><?php esc_html_e('Elementor (current pages)', 'gps-courses'); ?></option>
-                    <option value="gps" <?php selected($mode, 'gps'); ?>><?php esc_html_e('GPS templates (course page design)', 'gps-courses'); ?></option>
-                </select>
-                <p class="description">
-                    <?php esc_html_e('GPS templates: About page plus one profile per published Speaker at /team/<name>/. Old profile pages chosen in each speaker redirect to it.', 'gps-courses'); ?>
-                    <?php if ($id) : ?>
-                        <a href="<?php echo esc_url(add_query_arg(self::QUERY_ARG, '1', get_permalink($id))); ?>" target="_blank" rel="noopener"><?php esc_html_e('Preview the GPS template', 'gps-courses'); ?></a>
-                    <?php endif; ?>
-                </p>
-                <p>
-                    <label><?php esc_html_e('Facility photo (attachment ID)', 'gps-courses'); ?>
-                        <input type="number" min="0" name="<?php echo esc_attr(self::OPT_FACILITY); ?>" value="<?php echo (int) get_option(self::OPT_FACILITY, 0); ?>" class="small-text"></label>
-                    <label style="margin-left:12px"><?php esc_html_e('Wide photo under the programs (attachment ID)', 'gps-courses'); ?>
-                        <input type="number" min="0" name="<?php echo esc_attr(self::OPT_WIDE); ?>" value="<?php echo (int) get_option(self::OPT_WIDE, 0); ?>" class="small-text"></label>
-                </p>
-                <p class="description"><?php esc_html_e('Hero photo = the About page featured image. Email and address come from "Contact email" above and Settings › Seminar page › Location. The Team = speakers with "Show in The Team" ticked, by their Order.', 'gps-courses'); ?></p>
-            </td>
-        </tr>
-        <?php
     }
 
     /* ============================================================
@@ -489,7 +459,7 @@ class About_Page {
         return $out;
     }
 
-    /** Location lines from Settings › Seminar page › Location. */
+    /** Location lines from Settings › Business details › Address. */
     protected static function location() {
         $loc = class_exists(__NAMESPACE__ . '\\Seminar_Page')
             ? array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) get_option(Seminar_Page::OPT_LOCATION, Seminar_Page::default_location())))))

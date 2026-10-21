@@ -252,7 +252,7 @@ class Reports_Dashboard {
             ));
             ?>
             · <a href="<?php echo esc_url(Test_Orders::list_url()); ?>"><?php esc_html_e('View test orders', 'gps-courses'); ?></a>
-            · <a href="<?php echo esc_url(admin_url('admin.php?page=gps-settings&tab=general')); ?>"><?php esc_html_e('Test order emails', 'gps-courses'); ?></a>
+            · <a href="<?php echo esc_url(admin_url('admin.php?page=gps-settings&section=test-orders')); ?>"><?php esc_html_e('Test order emails', 'gps-courses'); ?></a>
             · <?php esc_html_e('Figures refresh every 10 minutes.', 'gps-courses'); ?>
             <a href="<?php echo esc_url(wp_nonce_url(self::url(['refresh' => 1]), self::NONCE)); ?>"><?php esc_html_e('Refresh now', 'gps-courses'); ?></a>
         </p>
