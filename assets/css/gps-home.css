@@ -10,7 +10,7 @@
     --gps-navy-deep: #13254d;
     --gps-blue: #0B52AC;
     --gps-gold: #DDC89D;
-    --gps-gold-ink: #b08d3c;
+    --gps-gold-ink: #8a6d38; /* 4.5:1+ on white and #f5f7fb (WCAG AA) */
     --gps-ink: #1b2436;
     --gps-muted: #5b6880;
     --gps-line: #dde3ec;
