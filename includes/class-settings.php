@@ -259,6 +259,7 @@ class Settings {
                         </p>
                     </td>
                 </tr>
+                <?php if (class_exists(__NAMESPACE__ . '\Test_Orders')) { Test_Orders::settings_row(); } ?>
             </table>
 
             <?php submit_button(); ?>

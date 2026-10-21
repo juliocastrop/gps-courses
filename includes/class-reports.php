@@ -42,7 +42,9 @@ class Reports {
      * Enqueue scripts
      */
     public static function enqueue_scripts($hook) {
-        if ($hook !== 'gps-courses_page_gps-reports') {
+        // The reports screen is now the dashboard (Reports_Dashboard enqueues
+        // its own assets); the old panels' script and styles are not loaded.
+        if ($hook !== 'gps-courses_page_gps-reports' || class_exists(__NAMESPACE__ . '\Reports_Dashboard')) {
             return;
         }
 
@@ -75,9 +77,22 @@ class Reports {
     }
 
     /**
-     * Render reports page
+     * Render the reports page: the reports dashboard (overview, course report,
+     * exports). The Email Blast / Bulk Operations panels are no longer shown;
+     * their AJAX handlers above stay registered.
      */
     public static function render_reports_page() {
+        if (class_exists(__NAMESPACE__ . '\Reports_Dashboard')) {
+            Reports_Dashboard::render();
+            return;
+        }
+        self::render_legacy_reports_page();
+    }
+
+    /**
+     * The previous reports page (kept for reference, no longer rendered).
+     */
+    public static function render_legacy_reports_page() {
         global $wpdb;
 
         // Get statistics
@@ -401,7 +416,7 @@ class Reports {
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <a href="<?php echo admin_url('admin.php?page=gps-attendance-report&event_id=' . $event_id); ?>" class="button button-small">
+                                <a href="<?php echo esc_url(admin_url('admin.php?page=gps-reports&view=course&id=' . $event_id)); ?>" class="button button-small">
                                     <?php _e('View Report', 'gps-courses'); ?>
                                 </a>
                             </td>

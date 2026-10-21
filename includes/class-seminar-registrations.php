@@ -445,7 +445,8 @@ class Seminar_Registrations {
             wp_die(__('Permission denied', 'gps-courses'));
         }
 
-        $seminar_id = (int) $_POST['seminar_id'];
+        // The button sent a GET link while this read $_POST: accept both
+        $seminar_id = isset($_REQUEST['seminar_id']) ? (int) $_REQUEST['seminar_id'] : 0;
         $registrations = self::get_seminar_registrations($seminar_id);
 
         // Generate CSV

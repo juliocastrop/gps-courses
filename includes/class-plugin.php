@@ -30,6 +30,10 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-certificates.php';
         require_once GPSC_PATH . 'includes/class-certificate-validation.php';
         require_once GPSC_PATH . 'includes/class-reports.php';
+        require_once GPSC_PATH . 'includes/class-test-orders.php';
+        require_once GPSC_PATH . 'includes/class-report-data.php';
+        require_once GPSC_PATH . 'includes/class-report-exports.php';
+        require_once GPSC_PATH . 'includes/class-reports-dashboard.php';
         require_once GPSC_PATH . 'includes/class-settings.php';
         require_once GPSC_PATH . 'includes/class-api.php';
         require_once GPSC_PATH . 'includes/class-debug-helper.php';
@@ -108,6 +112,11 @@ class Plugin {
         Certificates::init();
         Certificate_Validation::init();
         Reports::init();
+        // Reports dashboard: test orders, data layer, exports center
+        Test_Orders::init();
+        Report_Data::init();
+        Report_Exports::init();
+        Reports_Dashboard::init();
         Settings::init();
         API::init();
         Debug_Helper::init();

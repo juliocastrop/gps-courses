@@ -1432,8 +1432,25 @@ class Seminars {
              LIMIT 10"
         );
 
-        // Calculate revenue
-        $revenue = $total_registrations * 750; // $750 per registration
+        // Revenue from the real order lines (enrollments + single sessions; paid,
+        // non-test orders, net of discounts and refunds), not registrations × $750
+        $revenue = 0.0;
+        $paid_orders = 0;
+        if (class_exists(__NAMESPACE__ . '\Report_Data')) {
+            foreach (Report_Data::orders() as $o) {
+                if (!Report_Data::is_paid($o)) {
+                    continue;
+                }
+                $counted = false;
+                foreach ($o['lines'] as $l) {
+                    if ('course' !== $l['kind'] && (!$selected_seminar || (int) $l['run'] === $selected_seminar)) {
+                        $revenue += $l['total'] - $l['refunded'];
+                        $counted = true;
+                    }
+                }
+                $paid_orders += $counted ? 1 : 0;
+            }
+        }
 
         ?>
         <div class="wrap gps-seminars-wrap">
@@ -1488,9 +1505,12 @@ class Seminars {
 
                 <div class="gps-card card-warning">
                     <h3><?php _e('Total Revenue', 'gps-courses'); ?></h3>
-                    <div class="card-value">$<?php echo number_format($revenue); ?></div>
+                    <div class="card-value"><?php echo esc_html(class_exists(__NAMESPACE__ . '\Reports_Dashboard') ? Reports_Dashboard::money($revenue) : '$' . number_format($revenue, 2)); ?></div>
                     <div class="card-label">
-                        <?php printf(__('%d @ $750 each', 'gps-courses'), $total_registrations); ?>
+                        <?php
+                        /* translators: %d: number of paid orders */
+                        echo esc_html(sprintf(_n('From %d paid order, net of refunds', 'From %d paid orders, net of refunds', $paid_orders, 'gps-courses'), $paid_orders));
+                        ?>
                     </div>
                 </div>
             </div>
@@ -1617,13 +1637,16 @@ class Seminars {
             <div style="margin: 20px 0; padding: 20px; background: #f6f7f7; border-radius: 8px;">
                 <h3><?php _e('Export Reports', 'gps-courses'); ?></h3>
                 <p><?php _e('Generate detailed reports for analysis:', 'gps-courses'); ?></p>
-                <a href="#" class="button button-secondary export-registrants-btn"
-                   data-seminar-id="<?php echo $selected_seminar; ?>">
-                    <?php _e('Export All Registrations (CSV)', 'gps-courses'); ?>
+                <?php
+                // Exports center (Reports › Exports) with the seminar datasets preselected
+                $export_base = admin_url('admin.php?page=gps-reports&view=exports');
+                $export_scope = $selected_seminar ? 's:' . $selected_seminar : 'all';
+                ?>
+                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminars', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="button button-secondary">
+                    <?php _e('Export All Registrations', 'gps-courses'); ?>
                 </a>
-                <a href="#" class="button button-secondary export-attendance-btn"
-                   data-seminar-id="<?php echo $selected_seminar; ?>">
-                    <?php _e('Export Attendance Records (CSV)', 'gps-courses'); ?>
+                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminar_attendance', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="button button-secondary">
+                    <?php _e('Export Attendance Records', 'gps-courses'); ?>
                 </a>
             </div>
 
