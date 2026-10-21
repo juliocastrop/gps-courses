@@ -20,8 +20,15 @@ class Course_Catalog {
         add_filter('get_the_excerpt', [__CLASS__, 'excerpt'], 9, 2);
 
         // gpsc_catalog() cache: anything that changes what we offer refreshes it
-        foreach (['gps_event', 'gps_ticket', 'gps_seminar'] as $type) {
+        // (schedules and speakers feed the agenda / instructors since catalog API 1.3)
+        foreach (['gps_event', 'gps_ticket', 'gps_seminar', 'gps_schedule', 'gps_speaker'] as $type) {
             add_action('save_post_' . $type, [__CLASS__, 'bump']);
+        }
+        // Settings shown in the catalog: course refund policy and contact email
+        // (Course_Page), seminar moderator, location and FAQs (Seminar_Page)
+        foreach (['gps_refund_policy', 'gps_contact_email', 'gps_seminar_moderator', 'gps_seminar_location', 'gps_seminar_faqs'] as $opt) {
+            add_action('update_option_' . $opt, [__CLASS__, 'bump']);
+            add_action('add_option_' . $opt, [__CLASS__, 'bump']);
         }
         add_action('deleted_post', [__CLASS__, 'bump_on_delete'], 10, 2);
         add_action('trashed_post', [__CLASS__, 'bump_on_delete']);
@@ -36,7 +43,7 @@ class Course_Catalog {
 
     public static function bump_on_delete($post_id, $post = null) {
         $type = $post instanceof \WP_Post ? $post->post_type : get_post_type($post_id);
-        if (in_array($type, ['gps_event', 'gps_ticket', 'gps_seminar'], true)) {
+        if (in_array($type, ['gps_event', 'gps_ticket', 'gps_seminar', 'gps_schedule', 'gps_speaker'], true)) {
             self::bump();
         }
     }

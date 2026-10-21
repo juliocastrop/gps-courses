@@ -10,7 +10,10 @@ if (!defined('ABSPATH')) exit;
 
 if (!function_exists('gpsc_api_version')) {
     function gpsc_api_version() {
-        return '1.2'; // 1.1: gpsc_catalog(); 1.2: gpsc_interest_add(), catalog 'program' + 'other_editions'
+        // 1.1: gpsc_catalog(); 1.2: gpsc_interest_add(), catalog 'program' + 'other_editions';
+        // 1.3: catalog course details (instructors, hours, schedule, format, audience, included,
+        //      prerequisites, refund_policy, past_runs), 'past_courses', 'contact', seminar policies
+        return '1.3';
     }
 }
 
@@ -147,6 +150,238 @@ if (!function_exists('gpsc_interest_add')) {
     }
 }
 
+if (!function_exists('gpsc_catalog_text')) {
+    /** Plain, single-spaced text (no tags, entities decoded). @internal for gpsc_catalog() */
+    function gpsc_catalog_text($text) {
+        $text = html_entity_decode(wp_strip_all_tags((string) $text), ENT_QUOTES, 'UTF-8');
+        return trim(preg_replace('/\s+/u', ' ', $text));
+    }
+}
+
+if (!function_exists('gpsc_catalog_lines')) {
+    /** One trimmed, non-empty item per line. @internal for gpsc_catalog() */
+    function gpsc_catalog_lines($text) {
+        return array_values(array_filter(array_map('gpsc_catalog_text', preg_split('/\r\n|\r|\n/', (string) $text)), 'strlen'));
+    }
+}
+
+if (!function_exists('gpsc_catalog_person')) {
+    /** A speaker as the catalog lists it, or null. @internal for gpsc_catalog() */
+    function gpsc_catalog_person($speaker) {
+        if (!is_array($speaker) || empty($speaker['name'])) {
+            return null;
+        }
+        return [
+            'id'          => isset($speaker['id']) ? (int) $speaker['id'] : 0,
+            'name'        => gpsc_catalog_text($speaker['name']),
+            'credentials' => gpsc_catalog_text(isset($speaker['cred']) ? $speaker['cred'] : ''),
+            'full'        => gpsc_catalog_text(isset($speaker['full']) ? $speaker['full'] : $speaker['name']), // "Name, Credentials"
+            'url'         => isset($speaker['url']) ? (string) $speaker['url'] : '',
+        ];
+    }
+}
+
+if (!function_exists('gpsc_catalog_instructors')) {
+    /** Instructors of a course (its Speaker profiles; else the free-text instructor). @internal */
+    function gpsc_catalog_instructors($event_id) {
+        $out = [];
+        if (class_exists('\GPSC\Course_Page') && method_exists('\GPSC\Course_Page', 'speakers')) {
+            foreach ((array) \GPSC\Course_Page::speakers($event_id) as $s) {
+                if ($p = gpsc_catalog_person($s)) {
+                    $out[] = $p;
+                }
+            }
+        }
+        if (!$out) {
+            $name = gpsc_catalog_text(get_post_meta($event_id, '_gps_instructor', true));
+            if ('' !== $name) {
+                $out[] = ['id' => 0, 'name' => $name, 'credentials' => '', 'full' => $name, 'url' => ''];
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('gpsc_catalog_course_details')) {
+    /**
+     * What the course page shows beyond dates and tickets: instructors, hours,
+     * day-by-day schedule, format, audience, inclusions, prerequisites, refund
+     * policy and earlier runs. Same sources as templates/single-gps_event.php.
+     * @internal for gpsc_catalog()
+     */
+    function gpsc_catalog_course_details($event_id, $today) {
+        $event_id = (int) $event_id;
+        $has_page = class_exists('\GPSC\Course_Page');
+
+        // Daily hours ("8:00 AM–5:00 PM"), as in the page's Dates fact
+        $t_start = (string) get_post_meta($event_id, '_gps_start_time', true);
+        $t_end   = (string) get_post_meta($event_id, '_gps_end_time', true);
+        $hours   = class_exists('\GPSC\Hero_Slider') && method_exists('\GPSC\Hero_Slider', 'time_range')
+            ? \GPSC\Hero_Slider::time_range($t_start, $t_end)
+            : trim($t_start . ($t_end ? ' - ' . $t_end : ''));
+
+        // Agenda: per day, first and last time plus the session titles
+        $schedule = [];
+        if ($has_page && method_exists('\GPSC\Course_Page', 'agenda')) {
+            foreach ((array) \GPSC\Course_Page::agenda($event_id) as $day) {
+                $rows  = isset($day['rows']) ? (array) $day['rows'] : [];
+                $first = $rows ? reset($rows) : null;
+                $last  = $rows ? end($rows) : null;
+                $items = [];
+                foreach (array_slice($rows, 0, 20) as $r) {
+                    $items[] = trim((string) $r['start'] . ' ' . gpsc_catalog_text($r['title']));
+                }
+                $schedule[] = [
+                    'label' => gpsc_catalog_text($day['label']),
+                    'date'  => (string) $day['date'],
+                    'from'  => $first ? (string) $first['start'] : '',
+                    'to'    => $last ? (string) ($last['until'] ?: $last['start']) : '',
+                    'items' => $items,
+                ];
+            }
+        }
+
+        // Earlier runs of the same course (editions that already ended)
+        $past_runs = [];
+        if (class_exists('\GPSC\Editions') && method_exists('\GPSC\Editions', 'all') && class_exists('\GPSC\Course_Stage')) {
+            foreach ((array) \GPSC\Editions::all($event_id) as $p) {
+                list($s, $e) = \GPSC\Course_Stage::dates($p->ID);
+                if ('' !== $e && $e < $today) {
+                    $past_runs[] = [
+                        'id'   => (int) $p->ID,
+                        'when' => html_entity_decode(\GPSC\Course_Stage::format_range($s, $e), ENT_QUOTES, 'UTF-8'),
+                        'ce'   => (float) get_post_meta($p->ID, '_gps_ce_credits', true),
+                    ];
+                }
+            }
+        }
+
+        return [
+            'instructors'   => gpsc_catalog_instructors($event_id),
+            'hours'         => html_entity_decode((string) $hours, ENT_QUOTES, 'UTF-8'),
+            'schedule'      => $schedule, // label, date, from, to, items[] ("8:00 AM Lecture: ...")
+            'format'        => gpsc_catalog_text(get_post_meta($event_id, '_gps_format', true)),        // hands-on / lecture / live surgery
+            'audience'      => gpsc_catalog_text(get_post_meta($event_id, '_gps_audience', true)),      // who should attend
+            'included'      => gpsc_catalog_lines(get_post_meta($event_id, '_gps_included', true)),     // what's included
+            'prerequisites' => gpsc_catalog_text(get_post_meta($event_id, '_gps_prerequisites', true)),
+            'refund_policy' => $has_page && method_exists('\GPSC\Course_Page', 'refund_lines')
+                ? array_map('gpsc_catalog_text', (array) \GPSC\Course_Page::refund_lines($event_id))
+                : [],
+            // true when the course has its own refund rules (otherwise it is the site default below)
+            'refund_policy_custom' => 'custom' === get_post_meta($event_id, '_gps_refund_mode', true)
+                && '' !== trim((string) get_post_meta($event_id, '_gps_refund_text', true)),
+            'past_runs'     => $past_runs, // id, when, ce
+        ];
+    }
+}
+
+if (!function_exists('gpsc_catalog_past_courses')) {
+    /**
+     * The most recent courses that already took place (top-level courses, newest
+     * first). They can't be booked; the page offers "Notify me about the next dates".
+     * @internal for gpsc_catalog()
+     */
+    function gpsc_catalog_past_courses($limit, $today) {
+        $out = [];
+        foreach (\GPSC\Course_Catalog::courses('past', $limit) as $c) {
+            $next = class_exists('\GPSC\Course_Stage') ? \GPSC\Course_Stage::other_editions($c['id'], $today) : [];
+            $out[] = [
+                'id'          => (int) $c['id'],
+                'title'       => html_entity_decode(wp_strip_all_tags($c['title']), ENT_QUOTES, 'UTF-8'),
+                'url'         => $c['url'],
+                'start'       => $c['start'],
+                'end'         => $c['end'],
+                'when'        => html_entity_decode($c['when'], ENT_QUOTES, 'UTF-8'),
+                'ce'          => (float) $c['ce'],
+                'instructors' => gpsc_catalog_instructors($c['id']),
+                'past'        => true,
+                'status'      => 'past',
+                // An upcoming edition of the same program, when one is scheduled
+                'next_edition' => $next ? $next[0] : null,
+            ];
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('gpsc_catalog_seminar_details')) {
+    /**
+     * Seminar program facts from the seminar page settings (moderator, location,
+     * policy FAQs) and its sessions (typical day and time). @internal for gpsc_catalog()
+     *
+     * @param int     $seminar_id
+     * @param array[] $sessions   Upcoming sessions as gpsc_catalog() lists them.
+     * @param float   $tuition
+     */
+    function gpsc_catalog_seminar_details($seminar_id, array $sessions, $tuition) {
+        $page = class_exists('\GPSC\Seminar_Page');
+
+        $per_session = $page ? (float) \GPSC\Seminar_Page::CE_PER_SESSION : 2.0;
+        $count       = (int) apply_filters('gpsc_seminar_program_sessions', $page ? \GPSC\Seminar_Page::PROGRAM_SESSIONS : 10, $seminar_id);
+
+        // Typical weekday and time: the most common among the upcoming sessions
+        $days  = [];
+        $times = [];
+        foreach ($sessions as $x) {
+            $ts = strtotime($x['date'] . ' 12:00:00');
+            if ($ts) {
+                $d = wp_date('l', $ts);
+                $days[$d] = isset($days[$d]) ? $days[$d] + 1 : 1;
+            }
+            $range = $page
+                ? \GPSC\Seminar_Page::time_range($x['start_time'], $x['end_time'])
+                : trim($x['start_time'] . ($x['end_time'] ? '-' . $x['end_time'] : ''));
+            if ('' !== $range) {
+                $times[$range] = isset($times[$range]) ? $times[$range] + 1 : 1;
+            }
+        }
+        arsort($days);
+        arsort($times);
+
+        $moderator = null;
+        if ($page && class_exists('\GPSC\Course_Page')) {
+            $mid = \GPSC\Seminar_Page::moderator_id();
+            $moderator = $mid ? gpsc_catalog_person(\GPSC\Course_Page::speaker($mid)) : null;
+        }
+
+        $location = $page
+            ? gpsc_catalog_lines(get_option(\GPSC\Seminar_Page::OPT_LOCATION, \GPSC\Seminar_Page::default_location()))
+            : [];
+
+        // Program policies: the seminar page's FAQ answers (Settings > Seminar page), placeholders filled
+        $contact = class_exists('\GPSC\Course_Page') ? \GPSC\Course_Page::contact_email() : (string) get_option('admin_email');
+        $faqs    = [];
+        if ($page) {
+            $money = '$' . number_format((float) $tuition, floor((float) $tuition) == (float) $tuition ? 0 : 2);
+            foreach ((array) \GPSC\Seminar_Page::default_faqs() as $f) {
+                $a = strtr((string) $f['a'], ['{contact_email}' => $contact, '{tuition}' => $money, '{ce_credits}' => (string) ($count * $per_session)]);
+                $faqs[] = ['q' => gpsc_catalog_text($f['q']), 'a' => gpsc_catalog_text($a)];
+            }
+        }
+
+        return [
+            'moderator'        => $moderator, // id, name, credentials, full, url
+            'program_sessions' => $count,
+            'ce_per_session'   => $per_session,
+            'ce_total'         => $count * $per_session,
+            'typical_day'      => $days ? (string) key($days) : '',
+            'typical_time'     => $times ? html_entity_decode((string) key($times), ENT_QUOTES, 'UTF-8') : '',
+            'location'         => $location, // venue, street, city lines
+            // Program rules (the FAQs below are the editable source; these are the standing rules)
+            'policies'         => [
+                /* translators: %d: sessions in the program */
+                'membership'   => sprintf(__('Enroll at any time. Your membership starts at the next session after you enroll and covers your next %d sessions (it continues into the next cycle when needed).', 'gps-courses'), $count),
+                'makeup'       => __('One make-up session is allowed per calendar year.', 'gps-courses'),
+                /* translators: %s: CE credits per session */
+                'ce'           => sprintf(__('Attendance is mandatory; CE credits are prorated at %s CE per session attended.', 'gps-courses'), 0 + $per_session),
+                'certificates' => __('CE certificates are issued per semester, at the end of June and at the end of December.', 'gps-courses'),
+                'refund'       => __('Tuition is not refundable or transferable.', 'gps-courses'),
+            ],
+            'faqs'             => $faqs, // q, a (plain text)
+        ];
+    }
+}
+
 if (!function_exists('gpsc_catalog')) {
     /**
      * What GPS offers right now: upcoming courses and current monthly seminars.
@@ -154,11 +389,13 @@ if (!function_exists('gpsc_catalog')) {
      * tickets on sale, open / sold_out / soon). Cached; any change to courses,
      * tickets, seminars or an order refreshes it, and it expires every 15 minutes.
      *
-     * @return array ['date', 'generated_at', 'courses' => [...], 'seminars' => [...]]
+     * @return array ['date', 'generated_at', 'courses' => [...], 'seminars' => [...],
+     *                'past_courses' => [...], 'contact' => ['email', 'url']] (keys are only ever added)
      */
     function gpsc_catalog() {
         $today = current_time('Y-m-d');
-        $key   = 'gpsc_catalog_' . md5($today . '|' . (int) get_option('gpsc_catalog_ver', 0));
+        // The API version is part of the key so a new catalog shape is served right after an update
+        $key   = 'gpsc_catalog_' . md5($today . '|' . (int) get_option('gpsc_catalog_ver', 0) . '|' . gpsc_api_version());
         $data  = get_transient($key);
         if (is_array($data)) {
             return $data;
@@ -230,7 +467,7 @@ if (!function_exists('gpsc_catalog')) {
                 // Editions of the same course (gps_course_program); null / [] when not grouped
                 'program'  => $program ? ['id' => (int) $program->term_id, 'name' => html_entity_decode($program->name, ENT_QUOTES, 'UTF-8'), 'slug' => $program->slug] : null,
                 'other_editions' => $other, // upcoming: id, title, url, start, end, when, status (open|sold_out|soon)
-            ];
+            ] + gpsc_catalog_course_details($c['id'], $today); // 1.3: instructors, hours, schedule, format, ...
         }
 
         global $wpdb;
@@ -250,12 +487,13 @@ if (!function_exists('gpsc_catalog')) {
             if (!$sessions && $s_year <= $year) {
                 continue; // finished program (a future year may have no sessions yet)
             }
+            $tuition = (float) (get_post_meta($s->ID, '_gps_seminar_tuition', true) ?: 750);
             $seminars[] = [
                 'id'          => (int) $s->ID,
                 'title'       => html_entity_decode(get_the_title($s), ENT_QUOTES, 'UTF-8'),
                 'url'         => get_permalink($s),
                 'year'        => $s_year,
-                'tuition'     => (float) (get_post_meta($s->ID, '_gps_seminar_tuition', true) ?: 750),
+                'tuition'     => $tuition,
                 'spots_left'  => (int) \GPSC\Seminars::get_available_spots($s->ID),
                 'sessions'    => array_map(function ($r) {
                     return [
@@ -270,13 +508,28 @@ if (!function_exists('gpsc_catalog')) {
                     ];
                 }, $sessions),
             ];
+            $last = count($seminars) - 1;
+            // 1.3: moderator, typical day/time, program size, location, policies, FAQs
+            $seminars[$last] += gpsc_catalog_seminar_details($s->ID, $seminars[$last]['sessions'], $tuition);
         }
 
+        $contact_page = class_exists('\GPSC\Contact_Page') ? \GPSC\Contact_Page::page_id() : 0;
         $data = [
             'date'         => $today,
             'generated_at' => current_time('mysql'),
             'courses'      => $courses,
             'seminars'     => $seminars,
+            // 1.3: the last courses that took place (can't be booked; "Notify me" on their page)
+            'past_courses' => gpsc_catalog_past_courses(6, $today),
+            // 1.3: the site-wide refund rules (courses without their own use these)
+            'refund_policy_default' => class_exists('\GPSC\Course_Page') && method_exists('\GPSC\Course_Page', 'refund_lines')
+                ? array_map('gpsc_catalog_text', (array) \GPSC\Course_Page::refund_lines(0))
+                : [],
+            // 1.3: the published contact channels (no phone number is published)
+            'contact'      => [
+                'email' => class_exists('\GPSC\Course_Page') ? \GPSC\Course_Page::contact_email() : (string) get_option('admin_email'),
+                'url'   => $contact_page ? (string) get_permalink($contact_page) : home_url('/contact/'),
+            ],
         ];
         set_transient($key, $data, 15 * MINUTE_IN_SECONDS);
         return $data;
