@@ -12,7 +12,8 @@
 body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__gps-courses .woocommerce-MyAccount-content-wrapper,
 body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__gps-seminars .woocommerce-MyAccount-content-wrapper,
 body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__gps-ce-credits .woocommerce-MyAccount-content-wrapper,
-body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__edit-address .woocommerce-MyAccount-content-wrapper {
+body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__edit-address .woocommerce-MyAccount-content-wrapper,
+body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e-my-account-tab__payment-methods .woocommerce-MyAccount-content-wrapper {
     padding: 0 !important;
     border: 0 !important;
     background: transparent !important;
@@ -1437,4 +1438,108 @@ body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e
     #gps-dash .gps-tab__title { font-size: 17px; }
     #gps-dash .gps-tab__row .gps-dbtn,
     #gps-dash .gps-tab__muted-pill { flex: 1 1 100%; justify-content: center; }
+}
+
+/* payment methods */
+#gps-dash .gps-tab__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 18px;
+}
+
+#gps-dash .gps-tab__card.is-default {
+    border-top: 4px solid var(--gps-gold);
+}
+
+#gps-dash .gps-tab__card-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+#gps-dash .gps-tab__card-ic {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: #e8eef8;
+    color: var(--gps-navy);
+}
+
+#gps-dash .gps-tab__card-ic svg {
+    width: 22px;
+    height: 22px;
+}
+
+#gps-dash .gps-tab__card-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--gps-line);
+}
+
+#gps-dash .gps-tab__card-acts .gps-dbtn {
+    min-height: 38px;
+    font-size: 13px;
+}
+
+#gps-dash .gps-tab__danger {
+    color: #9c2a23;
+}
+
+#gps-dash .gps-tab__danger:hover {
+    color: #9c2a23;
+    box-shadow: inset 0 0 0 1.5px #9c2a23;
+}
+
+/* add payment method (WooCommerce form, Stripe fields) */
+body.gps-account-v2 #add_payment_method {
+    padding: 22px 24px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--gps-paper);
+    box-shadow: 0 1px 0 var(--gps-line), 0 10px 24px -20px rgba(18, 38, 74, .5);
+    font-family: var(--gps-font);
+}
+
+body.gps-account-v2 #add_payment_method #payment {
+    background: transparent;
+    border-radius: 0;
+}
+
+body.gps-account-v2 #add_payment_method #payment ul.payment_methods {
+    padding: 0 0 16px;
+    border-bottom: 1px solid var(--gps-line);
+}
+
+body.gps-account-v2 #add_payment_method #payment div.payment_box {
+    margin: 12px 0 0;
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--gps-field);
+    color: var(--gps-ink);
+}
+
+body.gps-account-v2 #add_payment_method #payment div.payment_box::before {
+    display: none;
+}
+
+body.gps-account-v2 #add_payment_method #place_order {
+    min-height: 46px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--gps-navy);
+    color: #fff;
+    font-family: var(--gps-font);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+body.gps-account-v2 #add_payment_method #place_order:hover {
+    background: var(--gps-blue);
 }

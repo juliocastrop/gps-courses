@@ -152,10 +152,10 @@ class Account_Tabs {
     }
 
     public static function locate_template($template, $name) {
-        if ('myaccount/my-address.php' !== $name || !self::enabled()) {
+        if (!in_array($name, ['myaccount/my-address.php', 'myaccount/payment-methods.php'], true) || !self::enabled()) {
             return $template;
         }
-        $ours = GPSC_PATH . 'templates/myaccount/my-address.php';
+        $ours = GPSC_PATH . 'templates/' . $name;
         return file_exists($ours) ? $ours : $template;
     }
 
