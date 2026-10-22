@@ -108,6 +108,10 @@ get_header();
         </aside>
     </div>
 
+    <div class="gps-cp-wrap">
+        <?php echo \GPSC\Page_Faqs::render('contact', ['class' => 'gps-faqs--in-page']); // escaped inside ?>
+    </div>
+
     <?php if ($d['gia']) : ?>
         <section class="gps-cp-band" aria-labelledby="gps-cp-band-h">
             <div class="gps-cp-wrap gps-cp-band__inner">

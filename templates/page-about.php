@@ -120,6 +120,10 @@ get_header();
         </section>
     <?php endif; ?>
 
+    <div class="gps-cp-wrap gps-ab-section">
+        <?php echo \GPSC\Page_Faqs::render('about', ['eyebrow' => __('About GPS', 'gps-courses'), 'class' => 'gps-faqs--in-page']); // escaped inside ?>
+    </div>
+
     <?php if ($d['seminar']['url']) : ?>
         <section class="gps-cp-wrap gps-ab-section" aria-labelledby="gps-ab-seminar-h">
             <div class="gps-ab-club">

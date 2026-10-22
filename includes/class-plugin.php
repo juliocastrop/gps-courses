@@ -70,6 +70,8 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-contact-page.php';
         require_once GPSC_PATH . 'includes/class-about-page.php';
         require_once GPSC_PATH . 'includes/class-topic-pages.php';
+        require_once GPSC_PATH . 'includes/class-page-faqs.php';
+        require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
         require_once GPSC_PATH . 'includes/class-admin-menu.php';
         require_once GPSC_PATH . 'includes/class-admin-lists.php';
@@ -155,6 +157,8 @@ class Plugin {
         Contact_Page::init();
         About_Page::init(); // About page + faculty profiles (/team/<name>/)
         Topic_Pages::init(); // Explore by topic: evergreen topic pages built from the course data
+        Page_Faqs::init(); // Questions & answers on Home (GPS FAQ widget), About and Contact
+        AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates
         Admin_Menu::init();
         Admin_Lists::init();

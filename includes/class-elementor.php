@@ -107,6 +107,7 @@ class Elementor_Integration {
             'seminar-promo',
             'upcoming-courses',
             'sponsors',
+            'faq',
         ];
 
         foreach ($widgets as $widget) {

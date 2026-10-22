@@ -600,6 +600,9 @@ class AI_Search {
         if (class_exists(__NAMESPACE__ . '\\Topic_Pages') && '' !== Topic_Pages::context()) {
             return Topic_Pages::schema_nodes();
         }
+        if (class_exists(__NAMESPACE__ . '\\Page_Faqs')) {
+            return Page_Faqs::schema_nodes(); // Home, About, Contact
+        }
         return [];
     }
 

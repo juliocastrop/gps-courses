@@ -13,7 +13,10 @@ if (!function_exists('gpsc_api_version')) {
         // 1.1: gpsc_catalog(); 1.2: gpsc_interest_add(), catalog 'program' + 'other_editions';
         // 1.3: catalog course details (instructors, hours, schedule, format, audience, included,
         //      prerequisites, refund_policy, past_runs), 'past_courses', 'contact', seminar policies
-        return '1.3';
+        // 1.4: gpsc_course_availability(), gpsc_course(), gpsc_seminar_availability(),
+        //      gpsc_program_for_product(), gpsc_is_test_order() (GIA no longer reads GPS
+        //      Courses tables or meta)
+        return '1.4';
     }
 }
 
@@ -147,6 +150,328 @@ if (!function_exists('gpsc_interest_add')) {
             return new WP_Error('unavailable', __('The interest list is not available.', 'gps-courses'));
         }
         return \GPSC\Interest_List::add($data);
+    }
+}
+
+/*
+ * API 1.4: what GIA (WC Cart Recovery Pro) relies on instead of reading GPS
+ * Courses tables and post meta. GIA calls each function behind function_exists()
+ * and treats a missing function or a null result as "unknown". Shapes only grow:
+ * keys are added, never renamed or removed.
+ *
+ * - gpsc_course_availability($event_id)  can the course be booked, with which tickets
+ * - gpsc_course($event_id)               one course's facts (upcoming or past) + availability
+ * - gpsc_seminar_availability($seminar_id) program seats, tuition, sessions (single-session sales)
+ * - gpsc_program_for_product($product_id) which course / seminar / session a product sells
+ * - gpsc_is_test_order($order)           test orders never count as conversions
+ * - gpsc_waitlist_add(), gpsc_waitlist_status(), gpsc_interest_add() (above) for the lists
+ */
+
+if (!function_exists('gpsc_course_availability')) {
+    /**
+     * Can this course be booked right now, and with which tickets? Same rules as
+     * the course page and /courses/: the active tickets of the course's current
+     * edition; a ticket is sold out when marked so or out of seats.
+     *
+     * @param int $event_id gps_event ID (a master course or an edition).
+     * @return array|null null when not a published course; otherwise:
+     *   'event_id', 'edition_id' (the edition that sells), 'title', 'url' (the page to
+     *   link: an edition's master), 'start', 'end' (Y-m-d), 'when',
+     *   'stage'        open | sold_out | soon | in_progress | past (Course_Stage::get()),
+     *   'sales_closed' (bool) every ticket's sale ended (a 'soon' course whose registration closed),
+     *   'is_sold_out'  (bool) no active ticket can be bought (all sold out, or none active),
+     *   'is_available' (bool) at least one active ticket can be bought,
+     *   'reason'       available | sold_out | manual_override | no_tickets,
+     *   'seats_left'   (int|null) seats on sale in total; null when a ticket has no seat limit,
+     *   'waitlist_enabled' (bool) gpsc_waitlist_add() takes sign-ups (stage sold_out),
+     *   'interest_enabled' (bool) gpsc_interest_add() takes sign-ups (past, in progress, soon),
+     *   'next_open_edition' (array|null) id, title, url, start, end, when, status,
+     *   'tickets' => [[ 'id', 'name', 'type', 'price' (float|null), 'sold_out', 'manual_sold_out',
+     *                   'seats_left' (int|null = no limit), 'total', 'sold', 'unlimited',
+     *                   'sale_starts', 'sale_ends' ("Y-m-d H:i" or '') ], ...]
+     */
+    function gpsc_course_availability($event_id) {
+        $event_id = (int) $event_id;
+        $post     = $event_id ? get_post($event_id) : null;
+        if (!$post || 'gps_event' !== $post->post_type || 'publish' !== $post->post_status) {
+            return null;
+        }
+
+        $tickets   = [];
+        $open      = 0;
+        $manual    = false;
+        $seats     = 0;
+        $unlimited = false;
+        foreach ((array) \GPSC\Tickets::get_active_tickets($event_id) as $t) {
+            $tid      = is_object($t) ? (int) $t->ID : (int) $t;
+            $stock    = \GPSC\Tickets::get_ticket_stock($tid);
+            $sold_out = \GPSC\Tickets::is_sold_out($tid);
+            $is_man   = \GPSC\Tickets::is_manually_sold_out($tid);
+            $price    = get_post_meta($tid, '_gps_ticket_price', true);
+            $tickets[] = [
+                'id'              => $tid,
+                'name'            => html_entity_decode(get_the_title($tid), ENT_QUOTES, 'UTF-8'),
+                'type'            => (string) get_post_meta($tid, '_gps_ticket_type', true),
+                'price'           => '' === $price || null === $price ? null : (float) $price,
+                'sold_out'        => (bool) $sold_out,
+                'manual_sold_out' => $is_man,
+                'seats_left'      => $stock['unlimited'] ? null : (int) $stock['available'],
+                'total'           => (int) $stock['total'],
+                'sold'            => (int) $stock['sold'],
+                'unlimited'       => (bool) $stock['unlimited'],
+                'sale_starts'     => str_replace('T', ' ', (string) get_post_meta($tid, '_gps_ticket_start_date', true)),
+                'sale_ends'       => str_replace('T', ' ', (string) get_post_meta($tid, '_gps_ticket_end_date', true)),
+            ];
+            $manual = $manual || $is_man;
+            if (!$sold_out) {
+                $open++;
+                if ($stock['unlimited']) {
+                    $unlimited = true;
+                } else {
+                    $seats += (int) $stock['available'];
+                }
+            }
+        }
+
+        if (!$tickets) {
+            $reason = 'no_tickets';
+        } elseif (!$open) {
+            $reason = $manual ? 'manual_override' : 'sold_out';
+        } else {
+            $reason = 'available';
+        }
+
+        $has_stage = class_exists('\GPSC\Course_Stage');
+        $stage     = $has_stage ? (string) \GPSC\Course_Stage::get($event_id) : ($open ? 'open' : ($tickets ? 'sold_out' : 'soon'));
+        list($start, $end) = $has_stage ? \GPSC\Course_Stage::dates($event_id) : ['', ''];
+        $master    = (int) \GPSC\Editions::of($event_id);
+
+        return [
+            'event_id'          => $event_id,
+            'edition_id'        => (int) \GPSC\Editions::resolve($event_id),
+            'title'             => html_entity_decode(wp_strip_all_tags(get_the_title($event_id)), ENT_QUOTES, 'UTF-8'),
+            'url'               => (string) get_permalink($master ?: $event_id),
+            'start'             => $start,
+            'end'               => $end,
+            'when'              => $has_stage ? html_entity_decode(\GPSC\Course_Stage::format_range($start, $end), ENT_QUOTES, 'UTF-8') : '',
+            'stage'             => $stage,
+            'sales_closed'      => $has_stage && 'soon' === $stage && \GPSC\Course_Stage::sales_closed($event_id),
+            'is_sold_out'       => !$open,
+            'is_available'      => $open > 0 && (!$has_stage || 'open' === $stage), // buyable now
+            'reason'            => $reason,
+            'seats_left'        => $unlimited ? null : $seats,
+            'waitlist_enabled'  => 'sold_out' === $stage && class_exists('\GPSC\Waitlist'),
+            'interest_enabled'  => in_array($stage, ['past', 'in_progress', 'soon'], true) && class_exists('\GPSC\Interest_List'),
+            'next_open_edition' => $has_stage && 'open' !== $stage ? \GPSC\Course_Stage::next_open_edition($event_id) : null,
+            'tickets'           => $tickets,
+        ];
+    }
+}
+
+if (!function_exists('gpsc_course')) {
+    /**
+     * One course's facts, upcoming or past, as the course page shows them, plus its
+     * availability. For a course in a visitor's cart or one the chat is about.
+     *
+     * @param int $event_id gps_event ID.
+     * @return array|null null when not a published course; otherwise the
+     *   gpsc_course_availability() keys plus 'id', 'venue', 'address' (one line), 'city',
+     *   'ce' (float), 'ce_label' ("2.5"), 'price' (lowest open ticket, float|null),
+     *   'summary', 'description', 'objectives' (string[]), 'instructors', 'hours',
+     *   'schedule', 'format', 'audience', 'included', 'prerequisites',
+     *   'refund_policy', 'refund_policy_custom', 'past_runs' (as in gpsc_catalog()).
+     */
+    function gpsc_course($event_id) {
+        $availability = gpsc_course_availability($event_id);
+        if (!$availability) {
+            return null;
+        }
+        $event_id = (int) $event_id;
+        $card     = \GPSC\Course_Catalog::card_data(get_post($event_id), true);
+        $today    = current_time('Y-m-d');
+
+        $state   = (string) get_post_meta($event_id, '_gps_state', true);
+        $address = implode(', ', array_filter(array_map('trim', [
+            (string) get_post_meta($event_id, '_gps_address', true),
+            (string) get_post_meta($event_id, '_gps_city', true),
+            trim($state . ' ' . (string) get_post_meta($event_id, '_gps_zip', true)),
+        ]), 'strlen'));
+
+        $description = (string) get_post_meta($event_id, '_gps_course_description', true)
+            ?: wp_strip_all_tags((string) get_post_meta($event_id, '_gps_description', true));
+        if ('' === trim($description)) {
+            $description = wp_strip_all_tags(strip_shortcodes((string) get_post_field('post_content', $event_id)));
+        }
+
+        return [
+            'id'          => $event_id,
+            'venue'       => gpsc_catalog_text($card['venue']),
+            'address'     => gpsc_catalog_text($address),
+            'city'        => gpsc_catalog_text($card['city']),
+            'ce'          => (float) $card['ce'],
+            'ce_label'    => class_exists('\GPSC\Credits') ? \GPSC\Credits::format($card['ce']) : (string) (0 + $card['ce']),
+            'price'       => $card['price'],
+            'summary'     => html_entity_decode((string) $card['excerpt'], ENT_QUOTES, 'UTF-8'),
+            'description' => html_entity_decode(wp_trim_words($description, 150), ENT_QUOTES, 'UTF-8'),
+            'objectives'  => gpsc_catalog_lines(get_post_meta($event_id, '_gps_objectives', true)),
+        ] + $availability + gpsc_catalog_course_details($event_id, $today);
+    }
+}
+
+if (!function_exists('gpsc_seminar_availability')) {
+    /**
+     * A monthly seminar program: seats, tuition, CE and every session, with the
+     * sessions sold on their own (individual session tickets).
+     *
+     * @param int $seminar_id gps_seminar ID.
+     * @return array|null null when not a published seminar; otherwise:
+     *   'id', 'title', 'url', 'year', 'tuition' (float), 'capacity', 'enrolled', 'spots_left',
+     *   'is_full', 'waitlist_enabled', 'program_sessions', 'ce_per_session', 'ce_total',
+     *   'ce_label' (per session, "2"), 'makeup_allowed' (per year),
+     *   'next_session' (a session row or null),
+     *   'sessions' => [[ 'id', 'number', 'date' (Y-m-d), 'start_time', 'end_time' ("H:i"),
+     *                    'topic', 'is_past', 'single_price' (float|null: not sold alone),
+     *                    'single_seats_left' (int|null: no limit / not sold alone), 'ce' ], ...]
+     *   ordered by session number.
+     */
+    function gpsc_seminar_availability($seminar_id) {
+        $seminar_id = (int) $seminar_id;
+        $post       = $seminar_id ? get_post($seminar_id) : null;
+        if (!$post || 'gps_seminar' !== $post->post_type || 'publish' !== $post->post_status) {
+            return null;
+        }
+
+        $info     = \GPSC\Seminars::get_seminar($seminar_id);
+        $today    = current_time('Y-m-d');
+        $page     = class_exists('\GPSC\Seminar_Page');
+        $per      = $page ? (float) \GPSC\Seminar_Page::CE_PER_SESSION : 2.0;
+        $count    = (int) apply_filters('gpsc_seminar_program_sessions', $page ? \GPSC\Seminar_Page::PROGRAM_SESSIONS : 10, $seminar_id);
+        $singles  = class_exists('\GPSC\Session_Tickets');
+        $capacity = (int) $info['capacity'];
+        $enrolled = (int) $info['enrolled_count'];
+
+        $sessions = [];
+        $next     = null;
+        foreach ((array) \GPSC\Seminars::get_sessions($seminar_id, 'session_number') as $r) {
+            $alone = !empty($r->individual_sales_enabled) && isset($r->individual_price) && null !== $r->individual_price;
+            $left  = null;
+            if ($alone && $singles) {
+                $available = (int) \GPSC\Session_Tickets::get_available_count((int) $r->id);
+                $left      = PHP_INT_MAX === $available ? null : $available;
+            }
+            $row = [
+                'id'                => (int) $r->id,
+                'number'            => (int) $r->session_number,
+                'date'              => (string) $r->session_date,
+                'start_time'        => $r->session_time_start ? substr($r->session_time_start, 0, 5) : '',
+                'end_time'          => $r->session_time_end ? substr($r->session_time_end, 0, 5) : '',
+                'topic'             => gpsc_catalog_text($r->topic),
+                'is_past'           => (string) $r->session_date < $today,
+                'single_price'      => $alone ? (float) $r->individual_price : null,
+                'single_seats_left' => $left,
+                'ce'                => isset($r->individual_ce_credits) && null !== $r->individual_ce_credits ? (float) $r->individual_ce_credits : $per,
+            ];
+            $sessions[] = $row;
+            if (!$row['is_past'] && (null === $next || strcmp($row['date'] . $row['start_time'], $next['date'] . $next['start_time']) < 0)) {
+                $next = $row;
+            }
+        }
+
+        $spots = max(0, $capacity - $enrolled);
+        return [
+            'id'               => $seminar_id,
+            'title'            => html_entity_decode(get_the_title($seminar_id), ENT_QUOTES, 'UTF-8'),
+            'url'              => (string) get_permalink($seminar_id),
+            'year'             => (int) $info['year'],
+            'tuition'          => (float) (get_post_meta($seminar_id, '_gps_seminar_tuition', true) ?: 750),
+            'capacity'         => $capacity,
+            'enrolled'         => $enrolled,
+            'spots_left'       => $spots,
+            'is_full'          => $spots <= 0,
+            'waitlist_enabled' => $spots <= 0 && class_exists('\GPSC\Seminar_Waitlist'),
+            'program_sessions' => $count,
+            'ce_per_session'   => $per,
+            'ce_total'         => $count * $per,
+            'ce_label'         => class_exists('\GPSC\Credits') ? \GPSC\Credits::format($per) : (string) (0 + $per),
+            'makeup_allowed'   => 1,
+            'next_session'     => $next,
+            'sessions'         => $sessions,
+        ];
+    }
+}
+
+if (!function_exists('gpsc_program_for_product')) {
+    /**
+     * What a WooCommerce product sells.
+     *
+     * @param int $product_id
+     * @return array|null ['type' => 'course', 'event_id', 'ticket_id'] |
+     *                    ['type' => 'seminar', 'seminar_id'] |
+     *                    ['type' => 'session', 'seminar_id', 'session_id'] (one seminar session) | null
+     */
+    function gpsc_program_for_product($product_id) {
+        static $cache = [];
+        $product_id = (int) $product_id;
+        if ($product_id <= 0) {
+            return null;
+        }
+        if (array_key_exists($product_id, $cache)) {
+            return $cache[$product_id];
+        }
+
+        $found   = null;
+        $tickets = get_posts([
+            'post_type'     => 'gps_ticket',
+            'post_status'   => 'publish',
+            'numberposts'   => 1,
+            'fields'        => 'ids',
+            'no_found_rows' => true,
+            'meta_query'    => [['key' => '_gps_wc_product_id', 'value' => $product_id, 'type' => 'NUMERIC']],
+        ]);
+        $event_id = $tickets ? (int) get_post_meta((int) $tickets[0], '_gps_event_id', true) : 0;
+        if ($event_id && 'gps_event' === get_post_type($event_id)) {
+            $found = ['type' => 'course', 'event_id' => $event_id, 'ticket_id' => (int) $tickets[0]];
+        }
+
+        if (!$found) {
+            $seminar_id = class_exists('\GPSC\Seminar_Page') ? (int) \GPSC\Seminar_Page::seminar_for_product($product_id) : 0;
+            if (!$seminar_id) {
+                $seminars = get_posts([
+                    'post_type'     => 'gps_seminar',
+                    'post_status'   => 'publish',
+                    'numberposts'   => 1,
+                    'fields'        => 'ids',
+                    'no_found_rows' => true,
+                    'meta_query'    => [['key' => '_gps_seminar_product_id', 'value' => $product_id, 'type' => 'NUMERIC']],
+                ]);
+                $seminar_id = $seminars ? (int) $seminars[0] : 0;
+            }
+            if ($seminar_id) {
+                $found = ['type' => 'seminar', 'seminar_id' => $seminar_id];
+            }
+        }
+
+        if (!$found && class_exists('\GPSC\Session_Tickets')) {
+            $session = \GPSC\Session_Tickets::get_session_by_product($product_id);
+            if ($session) {
+                $found = ['type' => 'session', 'seminar_id' => (int) $session->seminar_id, 'session_id' => (int) $session->id];
+            }
+        }
+
+        return $cache[$product_id] = $found;
+    }
+}
+
+if (!function_exists('gpsc_is_test_order')) {
+    /**
+     * Is this a test order (GPS Courses > Settings > Test orders)? Test orders never
+     * count in reports or conversions; $0 orders are not test orders.
+     *
+     * @param \WC_Order|int $order_or_id
+     * @return bool
+     */
+    function gpsc_is_test_order($order_or_id) {
+        return class_exists('\GPSC\Test_Orders') && \GPSC\Test_Orders::is_test($order_or_id);
     }
 }
 

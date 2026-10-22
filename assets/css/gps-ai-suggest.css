@@ -1,0 +1,57 @@
+/* "AI suggestions" box in the course editor (GPSC\AI_Suggest) */
+
+#gpsc_ai_suggest .gps-ais {
+    --ais-navy: #13254d;
+    --ais-muted: #5b6880;
+    --ais-line: #e3e7ee;
+    font-size: 13.5px;
+    color: #17213a;
+}
+
+#gpsc_ai_suggest .gps-ais__lead { margin: 4px 0 12px; color: var(--ais-muted); }
+#gpsc_ai_suggest .gps-ais__off { margin: 0 0 8px; padding: 10px 12px; border-radius: 8px; background: #fdf3e2; color: #6b4300; }
+#gpsc_ai_suggest .gps-ais__actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+
+#gpsc_ai_suggest .gps-ais__btn {
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1.5px solid var(--ais-navy);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ais-navy);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+#gpsc_ai_suggest .gps-ais__btn--primary,
+#gpsc_ai_suggest .gps-ais__btn--primary:hover,
+#gpsc_ai_suggest .gps-ais__btn--primary:focus { background: var(--ais-navy); color: #fff; }
+#gpsc_ai_suggest .gps-ais__btn:focus-visible { outline: 2px solid #0B52AC; outline-offset: 2px; }
+#gpsc_ai_suggest .gps-ais__btn[disabled] { opacity: .6; cursor: progress; }
+#gpsc_ai_suggest .gps-ais__btn--small { min-height: 34px; padding: 0 12px; font-size: 13px; }
+#gpsc_ai_suggest .gps-ais__btn--ghost { border-color: #c9d1dd; color: #3b4a63; font-weight: 600; }
+
+#gpsc_ai_suggest .gps-ais__status { min-height: 1em; margin: 0 0 8px; color: var(--ais-muted); }
+#gpsc_ai_suggest .gps-ais__status.is-error { color: #a3261b; }
+#gpsc_ai_suggest .gps-ais__results { display: grid; gap: 12px; }
+
+#gpsc_ai_suggest .gps-ais__card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--ais-line); border-radius: 10px; background: #fff; }
+#gpsc_ai_suggest .gps-ais__card h4 { margin: 0; font-size: 14px; color: var(--ais-navy); }
+#gpsc_ai_suggest .gps-ais__current { margin: 0; font-size: 12.5px; color: var(--ais-muted); }
+#gpsc_ai_suggest .gps-ais__card textarea { width: 100%; }
+#gpsc_ai_suggest .gps-ais__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#gpsc_ai_suggest .gps-ais__done { color: #145c3a; font-weight: 600; }
+
+#gpsc_ai_suggest .gps-ais__faq { display: grid; grid-template-columns: 20px 1fr; gap: 6px 10px; padding: 10px 12px; border-radius: 8px; background: #f6f8fb; }
+#gpsc_ai_suggest .gps-ais__faq.is-check { background: #fdf3e2; }
+#gpsc_ai_suggest .gps-ais__faq input[type=checkbox] { margin-top: 3px; }
+#gpsc_ai_suggest .gps-ais__faq-fields { display: grid; gap: 6px; }
+#gpsc_ai_suggest .gps-ais__faq-fields input,
+#gpsc_ai_suggest .gps-ais__faq-fields textarea { width: 100%; }
+#gpsc_ai_suggest .gps-ais__issue { margin: 0; font-size: 12.5px; color: #7a4b00; }
+
+#gpsc_ai_suggest .gps-ais__alt { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; }
+#gpsc_ai_suggest .gps-ais__alt img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+
+#gpsc_ai_suggest .gps-ais__usage { margin: 12px 0 0; font-size: 12.5px; color: var(--ais-muted); }

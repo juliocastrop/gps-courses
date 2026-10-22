@@ -1750,6 +1750,37 @@ class Course_Page {
         $course['hasCourseInstance'] = $instance;
 
         $graph = [apply_filters('gpsc_course_json_ld', $course, $d)];
+
+        // Upcoming date as an EducationEvent too: event results and the exact calendar for AI assistants
+        $upcoming = class_exists(__NAMESPACE__ . '\\Course_Stage') ? Course_Stage::UPCOMING : ['open', 'sold_out', 'soon'];
+        if (!empty($instance['startDate']) && in_array($d['stage'], $upcoming, true)) {
+            $event = [
+                '@type'               => 'EducationEvent',
+                '@id'                 => $d['url'] . '#event',
+                'name'                => $course['name'],
+                'description'         => $course['description'],
+                'url'                 => $d['url'],
+                'startDate'           => $instance['startDate'],
+                'endDate'             => $instance['endDate'],
+                'eventStatus'         => 'https://schema.org/EventScheduled',
+                'eventAttendanceMode' => 'https://schema.org/OfflineEventAttendanceMode',
+                'organizer'           => AI_Search::org_ref(),
+                'about'               => ['@id' => $course['@id']],
+            ];
+            foreach (['location' => 'location', 'instructor' => 'performer', 'offers' => 'offers'] as $from => $to) {
+                if (!empty($instance[$from])) {
+                    $event[$to] = $instance[$from];
+                }
+            }
+            if (!empty($course['image'])) {
+                $event['image'] = $course['image'];
+            }
+            if (!empty($course['teaches'])) {
+                $event['teaches'] = $course['teaches'];
+            }
+            $graph[] = apply_filters('gpsc_course_event_json_ld', $event, $d);
+        }
+
         if ($d['faqs']) {
             $graph[] = [
                 '@type'      => 'FAQPage',
