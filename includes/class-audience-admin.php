@@ -20,7 +20,7 @@ class Audience_Admin {
     const NONCE = 'gps_audience_admin';
 
     public static function init() {
-        foreach (['save', 'order', 'merge', 'archive'] as $a) {
+        foreach (['save', 'order', 'merge', 'archive', 'settings'] as $a) {
             add_action('admin_post_gps_audience_' . $a, [__CLASS__, 'handle_' . $a]);
         }
         add_action('admin_enqueue_scripts', [__CLASS__, 'enqueue']);
@@ -60,6 +60,7 @@ class Audience_Admin {
             'merged'   => ['success', __('Merged. Everyone moved to the other one; the old one is archived.', 'gps-courses')],
             'archived' => ['success', __('Archived. It no longer shows in the forms; its history stays in the reports.', 'gps-courses')],
             'restored' => ['success', __('Restored.', 'gps-courses')],
+            'settings' => ['success', __('Announcement setting saved.', 'gps-courses')],
             'invalid'  => ['error', __('Nothing was changed: check the fields and try again.', 'gps-courses')],
             'name'     => ['error', __('Enter a name.', 'gps-courses')],
         ];
@@ -79,6 +80,19 @@ class Audience_Admin {
 
         self::notice();
         ?>
+        <section class="gps-set-card gps-aud" aria-labelledby="gps-aud-assume-title">
+            <header class="gps-set-card__head"><h2 id="gps-aud-assume-title"><?php esc_html_e('Who can receive announcements', 'gps-courses'); ?></h2></header>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="gps-set-form">
+                <input type="hidden" name="action" value="gps_audience_settings">
+                <?php wp_nonce_field(self::NONCE . '_settings'); ?>
+                <div class="gps-set-fields">
+                    <label class="gps-aud-check"><input type="checkbox" name="assume_customers" value="1"<?php checked(Audience_Topics::assume_customers()); ?> aria-describedby="gps-aud-assume-help">
+                        <?php esc_html_e('Account holders and past buyers can receive announcements unless they unsubscribe', 'gps-courses'); ?></label>
+                    <p class="gps-set-help" id="gps-aud-assume-help"><?php esc_html_e('Every announcement carries a one-click unsubscribe. Unticking the box in Account details or unsubscribing always wins. FluentCRM only gets people who gave explicit consent.', 'gps-courses'); ?></p>
+                </div>
+                <div class="gps-set-card__foot"><button type="submit" class="gps-set-btn gps-set-btn--primary"><?php esc_html_e('Save', 'gps-courses'); ?></button></div>
+            </form>
+        </section>
         <section class="gps-set-card gps-aud" aria-labelledby="gps-aud-topics-title">
             <header class="gps-set-card__head gps-aud-head">
                 <div>
@@ -648,6 +662,17 @@ class Audience_Admin {
         }
         $ok = 'role' === $kind ? Audience_Topics::merge_role($id, $into) : Audience_Topics::merge_topic($id, $into);
         self::back($ok ? [('role' === $kind ? 'role' : 'edit') => $into, 'gps_aud_msg' => 'merged'] : ['gps_aud_msg' => 'invalid']);
+    }
+
+    public static function handle_settings() {
+        self::check();
+        check_admin_referer(self::NONCE . '_settings');
+        $value = !empty($_POST['assume_customers']) ? 'yes' : 'no';
+        if (get_option(Audience_Topics::OPT_ASSUME, 'yes') !== $value) {
+            update_option(Audience_Topics::OPT_ASSUME, $value);
+            Audience_Topics::bump(); // the cached counts follow the new rule
+        }
+        self::back(['gps_aud_msg' => 'settings']);
     }
 
     public static function handle_archive() {

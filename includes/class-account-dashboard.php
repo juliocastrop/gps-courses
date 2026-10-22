@@ -739,8 +739,8 @@ class Account_Dashboard {
         $phone     = (string) get_user_meta($user_id, 'billing_phone', true);
         $role      = Audience_Topics::user_role($user_id);
         $interests = Audience_Topics::user_topics($user_id);
-        // The box shows the marketing consent only (a topic sign-up never counts as consent)
-        $consent   = Audience_Topics::has_consent($user_id);
+        // Consent, or (opt-out model) no explicit opt-out; a topic sign-up never counts as consent
+        $consent   = Audience_Topics::announcements_on($user_id);
         $roles     = Account_Auth::roles();
         if ('' !== $role && !isset($roles[$role])) {
             $roles[$role] = Audience_Topics::role_name($role); // archived role: keep it selected
@@ -821,7 +821,7 @@ class Account_Dashboard {
         $consent = null;
         if (!empty($_POST['gps_account_consent_shown'])) {
             $now_on  = !empty($_POST['gps_account_consent']);
-            $was_on  = isset($_POST['gps_account_consent_was']) ? '1' === (string) $_POST['gps_account_consent_was'] : Audience_Topics::has_consent($user_id);
+            $was_on  = isset($_POST['gps_account_consent_was']) ? '1' === (string) $_POST['gps_account_consent_was'] : Audience_Topics::announcements_on($user_id);
             $consent = $now_on !== $was_on ? $now_on : null;
         }
 

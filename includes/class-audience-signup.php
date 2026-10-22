@@ -41,6 +41,10 @@ class Audience_Signup {
     /** Days a confirmation link works. */
     const CONFIRM_DAYS = 7;
 
+    /** Unsubscribed emails kept in an option when the sign-ups table is missing (capped). */
+    const FALLBACK     = 'gps_audience_unsub_fallback';
+    const FALLBACK_MAX = 5000;
+
     public static function init() {
         add_action('wp_ajax_gpsc_topic_signup', [__CLASS__, 'ajax_signup']);
         add_action('wp_ajax_nopriv_gpsc_topic_signup', [__CLASS__, 'ajax_signup']);
@@ -59,6 +63,12 @@ class Audience_Signup {
 
     public static function ready() {
         return Audience_Topics::table_exists(self::table());
+    }
+
+    /** Emails unsubscribed while the table was missing: [email => true]. */
+    public static function fallback_set() {
+        $list = get_option(self::FALLBACK, []);
+        return is_array($list) ? array_fill_keys(array_map('strval', $list), true) : [];
     }
 
     /* ============================================================
@@ -171,6 +181,7 @@ class Audience_Signup {
             }
         }
         self::clear_unsubscribe($email);
+        Audience_Topics::clear_optout_for_email($email); // so can_send() and can_email() agree
         Audience_Topics::bump();
         return $n;
     }
@@ -251,6 +262,7 @@ class Audience_Signup {
             ));
         }
         self::clear_unsubscribe($email);
+        Audience_Topics::clear_optout_for_email($email);
         $consent = $marketing || (bool) $wpdb->get_var($wpdb->prepare("SELECT 1 FROM $table WHERE email = %s AND status = 'active' AND marketing = 1 LIMIT 1", $email));
         Audience_Topics::contact_changed($email, [
             'first_name' => $first,
@@ -322,15 +334,23 @@ class Audience_Signup {
     /** The person opted back in: forget their "no more announcements" mark. */
     public static function clear_unsubscribe($email) {
         global $wpdb;
+        $email = strtolower(trim((string) $email));
+        $list  = get_option(self::FALLBACK, []);
+        if (is_array($list) && in_array($email, $list, true)) {
+            update_option(self::FALLBACK, array_values(array_diff($list, [$email])), false);
+        }
         if (!self::ready()) {
             return;
         }
-        $wpdb->delete(self::table(), ['topic_id' => self::ALL, 'email' => strtolower(trim((string) $email))], ['%s', '%s']);
+        $wpdb->delete(self::table(), ['topic_id' => self::ALL, 'email' => $email], ['%s', '%s']);
     }
 
     /** Did this email unsubscribe from announcements? (fresh read) */
     public static function is_unsubscribed($email) {
         global $wpdb;
+        if (isset(self::fallback_set()[strtolower(trim((string) $email))])) {
+            return true;
+        }
         if (!self::ready()) {
             return false;
         }
@@ -344,10 +364,10 @@ class Audience_Signup {
     public static function unsubscribed_set() {
         global $wpdb;
         if (!self::ready()) {
-            return [];
+            return self::fallback_set();
         }
         $rows = $wpdb->get_col($wpdb->prepare("SELECT LOWER(email) FROM " . self::table() . " WHERE topic_id = %s AND status = 'unsubscribed'", self::ALL));
-        return array_fill_keys(array_map('strval', (array) $rows), true);
+        return array_fill_keys(array_map('strval', (array) $rows), true) + self::fallback_set();
     }
 
     /** Is the email in the GIA plugin's suppression list? (fresh read) */
@@ -371,13 +391,78 @@ class Audience_Signup {
         return array_fill_keys(array_map('strval', (array) $rows), true);
     }
 
-    /** May this email receive an announcement now? (unsubscribe, suppression, test address) */
-    public static function can_send($email) {
+    /**
+     * May this email receive an announcement now? Unsubscribe mark, suppression
+     * and test address always block. An account's opt-out (Account details or
+     * the unsubscribe link) blocks topic / assumed recipients; people on the
+     * course's "next dates" list ($reason 'interest') are blocked by the
+     * unsubscribe mark only.
+     */
+    public static function can_send($email, $reason = 'topic') {
         $email = strtolower(trim((string) $email));
         if (!is_email($email) || self::is_unsubscribed($email) || self::is_suppressed($email)) {
             return false;
         }
-        return !(class_exists(__NAMESPACE__ . '\\Test_Orders') && Test_Orders::email_matches($email));
+        if (class_exists(__NAMESPACE__ . '\\Test_Orders') && Test_Orders::email_matches($email)) {
+            return false;
+        }
+        if ('interest' !== $reason) {
+            $user = get_user_by('email', $email);
+            if ($user && Audience_Topics::has_optout($user->ID)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Write the "no more announcements" mark ('*' row), or, while the table is
+     * missing (after one migration attempt), the fallback option list.
+     *
+     * @return bool stored
+     */
+    public static function mark_unsubscribed($email) {
+        global $wpdb;
+        $email = strtolower(trim((string) $email));
+        if (!is_email($email)) {
+            return false;
+        }
+        if (!self::ready() && class_exists(__NAMESPACE__ . '\\Activator') && !get_transient('gpsc_aud_unsub_migrate')) {
+            set_transient('gpsc_aud_unsub_migrate', 1, HOUR_IN_SECONDS); // at most once an hour
+            Activator::migrate_audience_tables();
+            Audience_Topics::table_exists(self::table(), true);
+        }
+        if (self::ready()) {
+            $now    = current_time('mysql');
+            $table  = self::table();
+            $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE topic_id = %s AND email = %s", self::ALL, $email));
+            if ($exists) {
+                $ok = false !== $wpdb->update($table, ['status' => 'unsubscribed', 'unsubscribed_at' => $now], ['id' => (int) $exists], ['%s', '%s'], ['%d']);
+            } else {
+                $ok = (bool) $wpdb->insert($table, [
+                    'topic_id' => self::ALL, 'email' => $email, 'user_id' => 0, 'first_name' => '', 'role_id' => '',
+                    'marketing' => 0, 'status' => 'unsubscribed', 'token' => '',
+                    'created_at' => $now, 'unsubscribed_at' => $now,
+                ], ['%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s', '%s', '%s']);
+            }
+            Audience_Topics::bump();
+            if ($ok) {
+                return true;
+            }
+        }
+        // Fallback: an option list (lower-cased, newest kept)
+        $list = get_option(self::FALLBACK, []);
+        $list = is_array($list) ? $list : [];
+        if (!in_array($email, $list, true)) {
+            $list[] = $email;
+            if (count($list) > self::FALLBACK_MAX) {
+                error_log(sprintf('GPS Courses: the unsubscribe fallback list is full; %d oldest entries dropped. Create the audience tables (Repair tables).', count($list) - self::FALLBACK_MAX));
+                $list = array_slice($list, -self::FALLBACK_MAX);
+            }
+            update_option(self::FALLBACK, $list, false);
+        }
+        Audience_Topics::bump();
+        return in_array($email, (array) get_option(self::FALLBACK, []), true);
     }
 
     /**
@@ -399,19 +484,10 @@ class Audience_Signup {
                 "UPDATE $table SET status = 'unsubscribed', unsubscribed_at = %s, token = '', pending_marketing = 0 WHERE email = %s AND status IN ('active', 'pending')",
                 $now, $email
             ));
-            $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE topic_id = %s AND email = %s", self::ALL, $email));
-            if ($exists) {
-                $wpdb->update($table, ['status' => 'unsubscribed', 'unsubscribed_at' => $now], ['id' => (int) $exists], ['%s', '%s'], ['%d']);
-            } else {
-                $wpdb->insert($table, [
-                    'topic_id' => self::ALL, 'email' => $email, 'user_id' => 0, 'first_name' => '', 'role_id' => '',
-                    'marketing' => 0, 'status' => 'unsubscribed', 'token' => self::token($email),
-                    'created_at' => $now, 'unsubscribed_at' => $now,
-                ], ['%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s', '%s', '%s']);
-            }
         } else {
             $old = [];
         }
+        $stored = self::mark_unsubscribed($email); // tries the migration once, then the fallback list
 
         $user = get_user_by('email', $email);
         if ($user) {
@@ -421,7 +497,7 @@ class Audience_Signup {
         }
         Audience_Topics::bump();
         do_action('gps_audience_unsubscribed', $email);
-        return true;
+        return $stored;
     }
 
     /**
@@ -435,14 +511,17 @@ class Audience_Signup {
         $token = isset($_REQUEST['t']) && is_scalar($_REQUEST['t']) ? sanitize_text_field(wp_unslash($_REQUEST['t'])) : '';
         $ok    = $email && is_email($email) && hash_equals(self::token($email), $token);
         $post  = 'POST' === (isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : 'GET');
+        $stored = false;
         if ($ok && $post) {
-            self::unsubscribe($email);
+            $stored = self::unsubscribe($email);
         }
         if ($post && !empty($_POST['List-Unsubscribe'])) {
-            status_header($ok ? 200 : 400);
+            status_header($ok && $stored ? 200 : ($ok ? 500 : 400));
             exit;
         }
-        self::render_unsubscribe_page($ok ? ($post ? 'done' : 'confirm') : 'invalid', $email, $token);
+        // "You are unsubscribed" only when it was really stored
+        $state = $ok ? ($post ? ($stored ? 'done' : 'failed') : 'confirm') : 'invalid';
+        self::render_unsubscribe_page($state, $email, $token);
         exit;
     }
 
@@ -456,9 +535,9 @@ class Audience_Signup {
         exit;
     }
 
-    /** @param string $state confirm | done | invalid | subscribed | expired */
+    /** @param string $state confirm | done | failed | invalid | subscribed | expired */
     protected static function render_unsubscribe_page($state, $email, $token = '') {
-        $ok = !in_array($state, ['invalid', 'expired'], true);
+        $ok = !in_array($state, ['invalid', 'expired', 'failed'], true);
         status_header($ok ? 200 : 400);
         header('Content-Type: text/html; charset=utf-8');
         $name = wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
@@ -474,6 +553,13 @@ class Audience_Signup {
             $title = __('You\'re on the list', 'gps-courses');
             /* translators: %s: email address */
             $text  = sprintf(__('Thank you! We\'ll email %s when we publish new courses on the topics you picked.', 'gps-courses'), $email);
+        } elseif ('failed' === $state) {
+            $contact = class_exists(__NAMESPACE__ . '\\Course_Page') && method_exists(__NAMESPACE__ . '\\Course_Page', 'contact_email') ? (string) Course_Page::contact_email() : '';
+            $contact = $contact ?: (string) get_option('admin_email');
+            $title = __('We could not save your request', 'gps-courses');
+            /* translators: %s: contact email address */
+            $text  = sprintf(__('Something went wrong and you are not unsubscribed yet. Please email us at %s and we will remove you right away.', 'gps-courses'), $contact);
+            status_header(500);
         } elseif ('expired' === $state) {
             $title = __('This confirmation link has expired', 'gps-courses');
             /* translators: %d: days */

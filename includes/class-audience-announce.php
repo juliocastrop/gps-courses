@@ -675,7 +675,7 @@ class Audience_Announce {
             if (1 !== (int) $wpdb->query($wpdb->prepare("UPDATE $rt SET status = 'sending', sent_at = %s WHERE id = %d AND status = 'queued'", current_time('mysql'), (int) $r->id))) {
                 continue;
             }
-            if (!Audience_Signup::can_send($r->email)) {
+            if (!Audience_Signup::can_send($r->email, (string) $r->reason)) {
                 $wpdb->update($rt, ['status' => 'skipped', 'sent_at' => current_time('mysql')], ['id' => (int) $r->id], ['%s', '%s'], ['%d']);
                 continue;
             }

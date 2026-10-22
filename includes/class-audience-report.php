@@ -41,6 +41,12 @@ class Audience_Report {
     const TTL   = 600;
     const CRON  = 'gpsc_audience_rebuild';
 
+    /** Bump when the cached person format changes: old caches rebuild at once. */
+    const CACHE_SCHEMA = 2;
+
+    /** Staff roles: never covered by the opt-out model. */
+    const STAFF_ROLES = ['administrator', 'editor', 'shop_manager', 'author'];
+
     public static function init() {
         add_action(self::CRON, [__CLASS__, 'rebuild_cron']);
     }
@@ -94,7 +100,7 @@ class Audience_Report {
     /** What the cached list depends on. */
     protected static function signature() {
         $gen = class_exists(__NAMESPACE__ . '\\Report_Data') ? (int) get_option(Report_Data::GEN_OPT, 1) : 0;
-        return Audience_Topics::gen() . '|' . $gen . '|' . GPSC_VERSION;
+        return Audience_Topics::gen() . '|' . $gen . '|' . GPSC_VERSION . '|s' . self::CACHE_SCHEMA;
     }
 
     /** Build the list now and store it (compact; chunked when large). */
@@ -130,7 +136,7 @@ class Audience_Report {
         return [
             $p['name'], $p['phone'], (int) $p['user_id'], $p['role'], $p['topics'], $p['consent'],
             array_keys($p['signups']), $p['signup_marketing'],
-            ($p['unsub'] ? 1 : 0) | ($p['suppressed'] ? 2 : 0), $p['taken'], $p['last'],
+            ($p['unsub'] ? 1 : 0) | ($p['suppressed'] ? 2 : 0) | (!empty($p['optout']) ? 4 : 0) | (!empty($p['buyer']) ? 8 : 0) | (!empty($p['staff']) ? 16 : 0), $p['taken'], $p['last'],
         ];
     }
 
@@ -140,6 +146,7 @@ class Audience_Report {
             'role' => (string) $c[3], 'topics' => (array) $c[4], 'consent' => (string) $c[5],
             'signups' => array_fill_keys((array) $c[6], true), 'signup_marketing' => (string) $c[7],
             'unsub' => (bool) ((int) $c[8] & 1), 'suppressed' => (bool) ((int) $c[8] & 2),
+            'optout' => (bool) ((int) $c[8] & 4), 'buyer' => (bool) ((int) $c[8] & 8), 'staff' => (bool) ((int) $c[8] & 16),
             'taken' => array_map('intval', (array) $c[9]), 'last' => (string) $c[10],
         ];
     }
@@ -227,7 +234,7 @@ class Audience_Report {
                 $people[$email] = [
                     'email' => $email, 'name' => '', 'phone' => '', 'user_id' => 0, 'role' => '',
                     'topics' => [], 'consent' => '', 'signups' => [], 'signup_marketing' => '',
-                    'unsub' => false, 'suppressed' => false, 'taken' => [], 'last' => '',
+                    'unsub' => false, 'suppressed' => false, 'optout' => false, 'buyer' => false, 'staff' => false, 'taken' => [], 'last' => '',
                 ];
             }
             $name = trim(html_entity_decode((string) $name, ENT_QUOTES, 'UTF-8'));
@@ -251,6 +258,9 @@ class Audience_Report {
             if ('' === $key) {
                 return;
             }
+            if (self::BOUGHT === $bit) {
+                $people[$key]['buyer'] = true; // paid (non-test) course or seminar, whatever its topics
+            }
             foreach ($tids as $tid) {
                 $people[$key]['topics'][$tid] = (isset($people[$key]['topics'][$tid]) ? $people[$key]['topics'][$tid] : 0) | $bit;
             }
@@ -264,7 +274,7 @@ class Audience_Report {
         // 1. Accounts
         $meta = [];
         $keys = [Audience_Topics::META_TOPICS, Audience_Topics::META_ROLE, Audience_Topics::META_PROFESSION, Audience_Topics::META_INTERESTS,
-                 Audience_Topics::META_CONSENT, 'billing_phone', 'first_name', 'last_name'];
+                 Audience_Topics::META_CONSENT, Audience_Topics::META_OPTOUT, 'billing_phone', 'first_name', 'last_name', $wpdb->prefix . 'capabilities'];
         $in   = implode(',', array_fill(0, count($keys), '%s'));
         foreach ((array) $wpdb->get_results($wpdb->prepare("SELECT user_id, meta_key, meta_value FROM {$wpdb->usermeta} WHERE meta_key IN ($in)", $keys)) as $m) {
             $meta[(int) $m->user_id][$m->meta_key] = $m->meta_value;
@@ -283,6 +293,9 @@ class Audience_Report {
             $p['user_id'] = $uid;
             $p['phone']   = isset($m['billing_phone']) ? (string) $m['billing_phone'] : '';
             $p['consent'] = isset($m[Audience_Topics::META_CONSENT]) ? (string) $m[Audience_Topics::META_CONSENT] : '';
+            $p['optout']  = isset($m[Audience_Topics::META_OPTOUT]) && '' !== (string) $m[Audience_Topics::META_OPTOUT];
+            $caps         = isset($m[$wpdb->prefix . 'capabilities']) ? maybe_unserialize($m[$wpdb->prefix . 'capabilities']) : [];
+            $p['staff']   = is_array($caps) && (bool) array_intersect(self::STAFF_ROLES, array_keys(array_filter($caps)));
             if (isset($m[Audience_Topics::META_TOPICS])) {
                 $told = Audience_Topics::topic_ids_from((array) maybe_unserialize($m[Audience_Topics::META_TOPICS]));
             } else {
@@ -424,6 +437,13 @@ class Audience_Report {
         // 7. GIA chats with an email (read-only, gps-cart-recovery's table)
         self::add_gia($touch, $give, $topics_of);
 
+        // Unsubscribed while the sign-ups table was missing
+        foreach (Audience_Signup::fallback_set() as $email => $on) {
+            if (isset($people[$email])) {
+                $people[$email]['unsub'] = true;
+            }
+        }
+
         // Suppressions (GIA plugin)
         foreach (Audience_Signup::suppressed_set() as $email => $on) {
             if (isset($people[$email])) {
@@ -522,7 +542,16 @@ class Audience_Report {
         if ('' !== self::consent_date($p)) {
             return true;
         }
-        return '' === $topic_id ? (bool) $p['signups'] : !empty($p['signups'][$topic_id]);
+        if ('' === $topic_id ? (bool) $p['signups'] : !empty($p['signups'][$topic_id])) {
+            return true;
+        }
+        return self::assumed($p);
+    }
+
+    /** Covered only by the opt-out model: an account holder or past buyer who never opted out. */
+    public static function assumed(array $p) {
+        return Audience_Topics::assume_customers() && empty($p['optout']) && empty($p['staff'])
+            && (!empty($p['user_id']) || !empty($p['buyer']));
     }
 
     /** [label, tone] for the Email column. */
@@ -538,6 +567,12 @@ class Audience_Report {
         }
         if ('' === $topic_id ? (bool) $p['signups'] : !empty($p['signups'][$topic_id])) {
             return [__('Topic sign-up', 'gps-courses'), 'is-good'];
+        }
+        if (self::assumed($p)) {
+            return [__('Customer (opt-out)', 'gps-courses'), 'is-good'];
+        }
+        if (!empty($p['optout'])) {
+            return [__('Opted out', 'gps-courses'), 'is-bad'];
         }
         return [__('No consent', 'gps-courses'), 'is-bad'];
     }
@@ -860,7 +895,9 @@ class Audience_Report {
             <?php
             self::kpi(__('People', 'gps-courses'), esc_html(number_format_i18n($s['people'])), __('accounts, buyers and sign-ups, one row per email', 'gps-courses'));
             self::kpi(__('With at least one topic', 'gps-courses'), esc_html(number_format_i18n($s['with'])) . ' <small>' . esc_html($with_pct . '%') . '</small>', __('told us, bought or asked', 'gps-courses'));
-            self::kpi(__('Can receive announcements', 'gps-courses'), esc_html(number_format_i18n($s['can'])), __('marketing consent or a topic sign-up', 'gps-courses'));
+            self::kpi(__('Can receive announcements', 'gps-courses'), esc_html(number_format_i18n($s['can'])), Audience_Topics::assume_customers()
+                ? __('consent or a topic sign-up; includes account holders and past buyers (opt-out)', 'gps-courses')
+                : __('marketing consent or a topic sign-up', 'gps-courses'));
             self::kpi(__('No role on file', 'gps-courses'), esc_html(number_format_i18n($s['no_role'])), __('buyers who never created a profile', 'gps-courses'));
             ?>
         </section>

@@ -49,6 +49,11 @@ class Audience_Topics {
     const META_INTERESTS  = 'gps_interests';
     const META_PROFESSION = 'gps_profession';
     const META_CONSENT    = 'gps_marketing_consent';
+    /** Date the person turned announcements off (Account details or unsubscribe link): opt-out wins. */
+    const META_OPTOUT     = 'gps_marketing_optout';
+
+    /** 'yes' (default): account holders and past buyers can be announced to unless they opt out. */
+    const OPT_ASSUME      = 'gps_audience_assume_customers';
 
     /** @var array|null per request */
     protected static $topics = null;
@@ -79,6 +84,37 @@ class Audience_Topics {
         }
         set_transient('gpsc_aud_schema_checked', 1, DAY_IN_SECONDS);
         Activator::migrate_audience_tables();
+    }
+
+    /** Are account holders and past buyers treated as consenting unless they opt out (US opt-out model)? */
+    public static function assume_customers() {
+        return 'no' !== get_option(self::OPT_ASSUME, 'yes');
+    }
+
+    /** Did the person explicitly turn announcements off? */
+    public static function has_optout($user_id) {
+        return '' !== (string) get_user_meta((int) $user_id, self::META_OPTOUT, true);
+    }
+
+    /**
+     * May the person receive announcements, as the Account details box shows
+     * it: explicit consent, or (opt-out model) an account without an opt-out.
+     */
+    public static function announcements_on($user_id) {
+        $user = get_userdata((int) $user_id);
+        if ($user && class_exists(__NAMESPACE__ . '\\Audience_Signup') && Audience_Signup::is_unsubscribed($user->user_email)) {
+            return false; // the one-click unsubscribe mark wins
+        }
+        return self::has_consent($user_id) || (self::assume_customers() && !self::has_optout($user_id));
+    }
+
+    /** A confirmed topic sign-up: the account with this email (if any) is no longer opted out. */
+    public static function clear_optout_for_email($email) {
+        $user = get_user_by('email', strtolower(trim((string) $email)));
+        if ($user && self::has_optout($user->ID)) {
+            delete_user_meta($user->ID, self::META_OPTOUT);
+            self::bump();
+        }
     }
 
     /** Something people or courses depend on changed: rebuild the cached aggregates. */
@@ -492,8 +528,21 @@ class Audience_Topics {
             } elseif (!$consent && '' !== $current) {
                 update_user_meta($user_id, self::META_CONSENT, '');
             }
-            if ($consent && class_exists(__NAMESPACE__ . '\\Audience_Signup')) {
-                Audience_Signup::clear_unsubscribe($user->user_email);
+            if ($consent && self::has_optout($user_id)) {
+                delete_user_meta($user_id, self::META_OPTOUT);
+                self::bump();
+            } elseif (!$consent && !self::has_optout($user_id)) {
+                // Explicit withdrawal: wins over the opt-out model
+                update_user_meta($user_id, self::META_OPTOUT, current_time('mysql'));
+                self::bump();
+            }
+            if (class_exists(__NAMESPACE__ . '\\Audience_Signup')) {
+                if ($consent) {
+                    Audience_Signup::clear_unsubscribe($user->user_email);
+                } elseif ('unsubscribe' !== $source) {
+                    // Same mark as the unsubscribe link, so every check agrees
+                    Audience_Signup::mark_unsubscribed($user->user_email);
+                }
             }
         }
 
@@ -876,10 +925,11 @@ class Audience_Topics {
         }
     }
 
-    public static function table_exists($table) {
+    /** @param bool $fresh ask the database again (after a migration) */
+    public static function table_exists($table, $fresh = false) {
         global $wpdb;
         static $memo = [];
-        if (!isset($memo[$table])) {
+        if ($fresh || !isset($memo[$table])) {
             $memo[$table] = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
         }
         return $memo[$table];
