@@ -152,7 +152,8 @@ class Admin_Menu {
         $hubs = [
             'courses' => ['label' => __('Courses', 'gps-courses'), 'tabs' => [
                 ['label' => __('Courses', 'gps-courses'), 'url' => 'edit.php?post_type=gps_event', 'cap' => 'edit_posts', 'post_type' => 'gps_event'],
-                ['label' => __('Ticket Types', 'gps-courses'), 'url' => 'edit.php?post_type=gps_ticket', 'cap' => 'edit_posts', 'post_type' => 'gps_ticket'],
+                // The grouped list (Ticket_Types_Admin); 'post_type' keeps the tab current on edit.php (Trash, classic list) and the editor
+                ['label' => __('Ticket Types', 'gps-courses'), 'url' => 'admin.php?page=gps-ticket-types', 'cap' => 'edit_posts', 'page' => 'gps-ticket-types', 'post_type' => 'gps_ticket'],
                 ['label' => __('Agendas', 'gps-courses'), 'url' => 'edit.php?post_type=gps_schedule', 'cap' => 'edit_posts', 'post_type' => 'gps_schedule'],
                 ['label' => __('Speakers', 'gps-courses'), 'url' => 'edit.php?post_type=gps_speaker', 'cap' => 'edit_posts', 'post_type' => 'gps_speaker'],
                 ['label' => __('Sponsors', 'gps-courses'), 'url' => 'edit.php?post_type=gps_sponsor', 'cap' => 'edit_posts', 'post_type' => 'gps_sponsor'],

@@ -82,6 +82,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
         require_once GPSC_PATH . 'includes/class-admin-menu.php';
         require_once GPSC_PATH . 'includes/class-admin-lists.php';
+        require_once GPSC_PATH . 'includes/class-ticket-types-admin.php';
         require_once GPSC_PATH . 'includes/class-ai-search.php';
         require_once GPSC_PATH . 'includes/class-ai-search-score.php';
         require_once GPSC_PATH . 'includes/class-ai-search-admin.php';
@@ -176,6 +177,7 @@ class Plugin {
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates
         Admin_Menu::init();
         Admin_Lists::init();
+        Ticket_Types_Admin::init(); // Ticket types: grouped list, editor in the GPS admin look, Duplicate
         AI_Search::init();
         AI_Search_Admin::init();
         Shop_Cart::init();

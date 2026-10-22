@@ -139,163 +139,31 @@ class Tickets {
     }
 
     /**
-     * Register metaboxes
+     * The ticket editor is printed under the title (edit_form_after_title,
+     * inside form#post) rather than in a "Ticket Configuration" box: the page
+     * is drawn in the GPS admin look by Ticket_Types_Admin, and a box could be
+     * hidden or collapsed from Screen Options. Same fields, same nonce, same
+     * save handler (save_ticket_meta).
      */
     public static function register_metaboxes() {
-        add_meta_box(
-            'gps_ticket_meta',
-            __('Ticket Configuration', 'gps-courses'),
-            [__CLASS__, 'render_ticket_meta'],
-            'gps_ticket',
-            'normal',
-            'high'
-        );
+        add_action('edit_form_after_title', [__CLASS__, 'render_ticket_editor']);
+    }
+
+    public static function render_ticket_editor($post) {
+        if ($post instanceof \WP_Post && 'gps_ticket' === $post->post_type) {
+            self::render_ticket_meta($post);
+        }
     }
 
     /**
-     * Render ticket metabox
+     * Render the ticket fields: gps_event_id, gps_ticket_type,
+     * gps_ticket_internal_label, gps_ticket_price, gps_ticket_quantity,
+     * gps_ticket_start_date, gps_ticket_end_date, gps_wc_product_id,
+     * gps_ticket_features (one per line) and gps_manual_sold_out.
      */
     public static function render_ticket_meta($post) {
         wp_nonce_field('gps_ticket_meta', 'gps_ticket_nonce');
-
-        $event_id   = (int) get_post_meta($post->ID, '_gps_event_id', true);
-        $type       = get_post_meta($post->ID, '_gps_ticket_type', true);
-        $price      = get_post_meta($post->ID, '_gps_ticket_price', true);
-        $quantity   = (int) get_post_meta($post->ID, '_gps_ticket_quantity', true);
-        $start_date = get_post_meta($post->ID, '_gps_ticket_start_date', true);
-        $end_date   = get_post_meta($post->ID, '_gps_ticket_end_date', true);
-        $product_id = (int) get_post_meta($post->ID, '_gps_wc_product_id', true);
-        $status     = get_post_meta($post->ID, '_gps_ticket_status', true) ?: 'inactive';
-        $features   = get_post_meta($post->ID, '_gps_ticket_features', true);
-        $internal_label = get_post_meta($post->ID, '_gps_ticket_internal_label', true);
-        $manual_sold_out = get_post_meta($post->ID, '_gps_manual_sold_out', true);
-
-        // All courses (any non-trashed status) plus the linked one
-        $course_options = course_select_options($event_id);
-
-        ?>
-        <style>
-            .gps-ticket-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-            .gps-ticket-meta .full-width { grid-column: 1 / -1; }
-            .gps-ticket-field { margin-bottom: 15px; }
-            .gps-ticket-field label { display: block; font-weight: 600; margin-bottom: 5px; }
-            .gps-ticket-field input, .gps-ticket-field select { width: 100%; }
-            .gps-ticket-status { padding: 10px; background: #f0f0f1; border-radius: 4px; margin-top: 20px; }
-        </style>
-
-        <div class="gps-ticket-meta">
-            <div class="gps-ticket-field full-width">
-                <label for="gps_event_id"><?php _e('Course', 'gps-courses'); ?> *</label>
-                <select name="gps_event_id" id="gps_event_id" required>
-                    <option value=""><?php _e('— Select Course —', 'gps-courses'); ?></option>
-                    <?php foreach ($course_options as $course_id => $course_label): ?>
-                        <option value="<?php echo (int) $course_id; ?>" <?php selected($event_id, $course_id); ?>>
-                            <?php echo esc_html($course_label); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_type"><?php _e('Ticket Type', 'gps-courses'); ?> *</label>
-                <select name="gps_ticket_type" id="gps_ticket_type" required>
-                    <option value=""><?php _e('— Select Type —', 'gps-courses'); ?></option>
-                    <option value="early_bird" <?php selected($type, 'early_bird'); ?>><?php _e('Early Bird', 'gps-courses'); ?></option>
-                    <option value="general" <?php selected($type, 'general'); ?>><?php _e('General Admission', 'gps-courses'); ?></option>
-                    <option value="vip" <?php selected($type, 'vip'); ?>><?php _e('VIP', 'gps-courses'); ?></option>
-                    <option value="group" <?php selected($type, 'group'); ?>><?php _e('Group', 'gps-courses'); ?></option>
-                </select>
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_internal_label"><?php _e('Internal Label', 'gps-courses'); ?></label>
-                <input type="text" name="gps_ticket_internal_label" id="gps_ticket_internal_label"
-                       value="<?php echo esc_attr($internal_label); ?>"
-                       placeholder="<?php _e('e.g., Early Bird - Promo Code', 'gps-courses'); ?>">
-                <small style="color: #d63638;">
-                    <strong><?php _e('⚠ Admin Only:', 'gps-courses'); ?></strong>
-                    <?php _e('This label is only visible to administrators for internal organization. It will never be displayed to the public.', 'gps-courses'); ?>
-                </small>
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_price"><?php _e('Price', 'gps-courses'); ?> *</label>
-                <input type="number" name="gps_ticket_price" id="gps_ticket_price"
-                       value="<?php echo esc_attr($price); ?>"
-                       min="0" step="0.01" required
-                       placeholder="200.00">
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_quantity"><?php _e('Available Quantity', 'gps-courses'); ?></label>
-                <input type="number" name="gps_ticket_quantity" id="gps_ticket_quantity"
-                       value="<?php echo esc_attr($quantity); ?>"
-                       min="0" step="1"
-                       placeholder="<?php _e('Leave empty for unlimited', 'gps-courses'); ?>">
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_start_date"><?php _e('Available From', 'gps-courses'); ?></label>
-                <input type="datetime-local" name="gps_ticket_start_date" id="gps_ticket_start_date"
-                       value="<?php echo esc_attr($start_date); ?>">
-                <small><?php _e('When this ticket type becomes available for purchase', 'gps-courses'); ?></small>
-            </div>
-
-            <div class="gps-ticket-field">
-                <label for="gps_ticket_end_date"><?php _e('Available Until', 'gps-courses'); ?></label>
-                <input type="datetime-local" name="gps_ticket_end_date" id="gps_ticket_end_date"
-                       value="<?php echo esc_attr($end_date); ?>">
-                <small><?php _e('When this ticket type stops being available', 'gps-courses'); ?></small>
-            </div>
-
-            <div class="gps-ticket-field full-width">
-                <label for="gps_wc_product_id"><?php _e('WooCommerce Product ID', 'gps-courses'); ?></label>
-                <input type="number" name="gps_wc_product_id" id="gps_wc_product_id"
-                       value="<?php echo esc_attr($product_id); ?>"
-                       min="0" step="1">
-                <small><?php _e('Link to existing WooCommerce product, or leave empty to auto-create', 'gps-courses'); ?></small>
-            </div>
-
-            <div class="gps-ticket-field full-width">
-                <label for="gps_ticket_features"><?php _e('Ticket Features', 'gps-courses'); ?></label>
-                <textarea name="gps_ticket_features" id="gps_ticket_features" rows="5" style="width: 100%;"><?php echo esc_textarea($features); ?></textarea>
-                <small><?php _e('Enter one feature per line (e.g., "Access to all sessions", "Course materials included", "CE Credits certificate")', 'gps-courses'); ?></small>
-            </div>
-
-            <div class="gps-ticket-status full-width">
-                <strong><?php _e('Current Status:', 'gps-courses'); ?></strong>
-                <span style="margin-left: 10px; font-weight: bold; color: <?php echo $status === 'active' ? '#46b450' : '#999'; ?>">
-                    <?php echo esc_html(ucfirst($status)); ?>
-                </span>
-                <p><small><?php _e('Status is automatically updated based on availability dates', 'gps-courses'); ?></small></p>
-            </div>
-
-            <div class="gps-ticket-field full-width" style="margin-top: 15px; padding: 15px; background: <?php echo $manual_sold_out ? '#fff3cd' : '#f8f9fa'; ?>; border: 2px solid <?php echo $manual_sold_out ? '#ffc107' : '#dee2e6'; ?>; border-radius: 8px;">
-                <label for="gps_manual_sold_out" style="display: flex; align-items: center; cursor: pointer;">
-                    <input type="checkbox"
-                           name="gps_manual_sold_out"
-                           id="gps_manual_sold_out"
-                           value="1"
-                           style="width: 20px; height: 20px; margin-right: 10px;"
-                           <?php checked($manual_sold_out, '1'); ?>>
-                    <span style="font-size: 14px; font-weight: 600;">
-                        <?php _e('Mark as Sold Out (Manual Override)', 'gps-courses'); ?>
-                    </span>
-                </label>
-                <p style="margin: 10px 0 0 30px; color: #666;">
-                    <small>
-                        <?php _e('When enabled, this ticket will display as "Sold Out" regardless of actual stock levels. Customers will be able to join a waitlist. Use this to manually close ticket sales.', 'gps-courses'); ?>
-                    </small>
-                </p>
-                <?php if ($manual_sold_out): ?>
-                <p style="margin: 10px 0 0 30px; color: #856404; font-weight: 600;">
-                    <span class="dashicons dashicons-warning" style="font-size: 16px; vertical-align: text-bottom;"></span>
-                    <?php _e('This ticket is currently marked as Sold Out manually.', 'gps-courses'); ?>
-                </p>
-                <?php endif; ?>
-            </div>
-        </div>
-        <?php
+        Ticket_Types_Admin::render_editor($post);
     }
 
     /**
