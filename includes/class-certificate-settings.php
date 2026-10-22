@@ -775,410 +775,327 @@ class Certificate_Settings {
     }
 
     /**
+     * Admin page slug.
+     */
+    const PAGE = 'gps-certificate-settings';
+
+    /** Fields placed on the screen while rendering (see render_leftovers()). */
+    protected static $placed = [];
+
+    /**
+     * Whether the current admin screen is Certificates › Design.
+     */
+    protected static function is_screen($hook) {
+        return 'gps-courses_page_' . self::PAGE === $hook
+            || (is_admin() && isset($_GET['page']) && self::PAGE === $_GET['page']);
+    }
+
+    /**
      * Enqueue scripts
      */
     public static function enqueue_scripts($hook) {
-        if ($hook !== 'gps-courses_page_gps-certificate-settings') {
+        if (!self::is_screen($hook)) {
             return;
         }
 
         wp_enqueue_media();
         wp_enqueue_style('wp-color-picker');
         wp_enqueue_script('wp-color-picker');
+
+        // Same visual line as GPS Courses › Settings (cards, fields, buttons)
+        $set_css = GPSC_PATH . 'assets/css/admin-settings.css';
+        $css     = GPSC_PATH . 'assets/css/admin-certificate-design.css';
+        $js      = GPSC_PATH . 'assets/js/admin-certificate-design.js';
+        wp_enqueue_style('gps-settings-font', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap', [], null);
+        wp_enqueue_style('gps-settings', GPSC_URL . 'assets/css/admin-settings.css', ['gps-settings-font'], file_exists($set_css) ? (string) filemtime($set_css) : GPSC_VERSION);
+        wp_enqueue_style('gps-certificate-design', GPSC_URL . 'assets/css/admin-certificate-design.css', ['gps-settings', 'wp-color-picker'], file_exists($css) ? (string) filemtime($css) : GPSC_VERSION);
+        wp_enqueue_script('gps-certificate-design', GPSC_URL . 'assets/js/admin-certificate-design.js', ['jquery', 'wp-color-picker'], file_exists($js) ? (string) filemtime($js) : GPSC_VERSION, true);
+
+        wp_localize_script('gps-certificate-design', 'gpsCertDesign', [
+            'activeTab' => self::active_tab(),
+            'nonces'    => [
+                'course'  => wp_create_nonce('gps_preview_certificate'),
+                'seminar' => wp_create_nonce('gps_preview_seminar_certificate'),
+            ],
+            'i18n'      => [
+                'generating'   => __('Generating PDF...', 'gps-courses'),
+                'pdfError'     => __('Error generating PDF. Please try again.', 'gps-courses'),
+                'selectImage'  => __('Select image', 'gps-courses'),
+                'useImage'     => __('Use this image', 'gps-courses'),
+                'change'       => __('Change', 'gps-courses'),
+                'choose'       => __('Choose image', 'gps-courses'),
+                'clean'        => __('No unsaved changes', 'gps-courses'),
+                'dirty'        => __('Unsaved changes', 'gps-courses'),
+                'brandApplied' => __('GPS brand colors filled in. Save to apply them.', 'gps-courses'),
+                'discarded'    => __('Changes discarded.', 'gps-courses'),
+            ],
+        ]);
+    }
+
+    /**
+     * Certificate type shown first: ?tab=seminar opens the seminar certificate.
+     */
+    protected static function active_tab() {
+        return (isset($_GET['tab']) && 'seminar' === $_GET['tab']) ? 'seminar' : 'course';
     }
 
     /**
      * Render settings page
      */
     public static function render_settings_page() {
-        $active_tab = isset($_GET['tab']) ? $_GET['tab'] : 'course';
+        $active_tab = self::active_tab();
+        $types      = [
+            'course'  => __('Course certificate', 'gps-courses'),
+            'seminar' => __('Monthly seminar certificate', 'gps-courses'),
+        ];
         ?>
-        <div class="wrap">
-            <h1><?php _e('Certificate Design', 'gps-courses'); ?></h1>
-            <p><?php _e('Customize the appearance and content of course completion certificates.', 'gps-courses'); ?></p>
-
-            <!-- Tab Navigation -->
-            <h2 class="nav-tab-wrapper">
-                <a href="#" data-tab="course"
-                   class="gps-cert-tab nav-tab <?php echo $active_tab === 'course' ? 'nav-tab-active' : ''; ?>">
-                    <?php _e('Regular Course Certificate', 'gps-courses'); ?>
-                </a>
-                <a href="#" data-tab="seminar"
-                   class="gps-cert-tab nav-tab <?php echo $active_tab === 'seminar' ? 'nav-tab-active' : ''; ?>">
-                    <?php _e('Monthly Seminar Certificate', 'gps-courses'); ?>
-                </a>
-            </h2>
-
-            <!-- Preview Button -->
-            <div style="margin: 20px 0; padding: 15px; background: #f0f0f1; border-left: 4px solid #2271b1;">
-                <button type="button" id="generate-pdf-btn" class="button button-secondary">
-                    <span class="dashicons dashicons-download" style="margin-top: 3px;"></span>
-                    <?php _e('Generate PDF Preview', 'gps-courses'); ?>
-                </button>
-                <p class="description" style="margin: 10px 0 0 0;">
-                    <?php _e('Generate a PDF preview with current settings.', 'gps-courses'); ?>
-                </p>
-            </div>
-
-            <!-- Course Certificate Settings -->
-            <div class="gps-cert-tab-content" data-tab-content="course" style="display: <?php echo $active_tab === 'course' ? 'block' : 'none'; ?>;">
-                <!-- Settings Form -->
-                <form method="post" action="options.php" id="course-certificate-form">
-                    <?php
-                    settings_fields('gps_certificate_settings');
-                    do_settings_sections('gps-certificate-settings');
-                    submit_button();
-                    ?>
-                </form>
-
-                <!-- Live Preview Section -->
-                <div style="margin-top: 30px;">
-                    <h2><?php _e('Live Preview', 'gps-courses'); ?></h2>
-                    <p class="description"><?php _e('This preview updates in real-time as you change settings above.', 'gps-courses'); ?></p>
-                    <div id="course-certificate-preview" class="certificate-preview" style="
-                        width: 100%;
-                        max-width: 1000px;
-                        height: 707px;
-                        background: white;
-                        border: 1px solid #ddd;
-                        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-                        position: relative;
-                        overflow: auto;
-                        margin-top: 15px;
-                    ">
-                        <!-- Preview will be rendered here -->
-                    </div>
+        <div class="wrap gps-cd" id="gps-settings">
+            <header class="gps-set-header gps-cd-header">
+                <div class="gps-cd-header__text">
+                    <p class="gps-set-eyebrow"><?php esc_html_e('GPS Courses · Certificates', 'gps-courses'); ?></p>
+                    <h1 class="gps-set-h1"><?php esc_html_e('Certificate design', 'gps-courses'); ?></h1>
+                    <p class="gps-cd-lead"><?php esc_html_e('What every certificate looks like and says. Changes show in the preview as you type; certificates already issued keep their PDF until they are regenerated.', 'gps-courses'); ?></p>
                 </div>
-            </div>
-
-            <!-- Seminar Certificate Settings -->
-            <div class="gps-cert-tab-content" data-tab-content="seminar" style="display: <?php echo $active_tab === 'seminar' ? 'block' : 'none'; ?>;">
-                <!-- Settings Form -->
-                <form method="post" action="options.php" id="seminar-certificate-form">
-                    <?php
-                    settings_fields('gps_seminar_certificate_settings');
-                    do_settings_sections('gps-seminar-certificate-settings');
-                    submit_button();
-                    ?>
-                </form>
-
-                <!-- Live Preview Section -->
-                <div style="margin-top: 30px;">
-                    <h2><?php _e('Live Preview', 'gps-courses'); ?></h2>
-                    <p class="description"><?php _e('This preview updates in real-time as you change settings above.', 'gps-courses'); ?></p>
-                    <div id="seminar-certificate-preview" class="certificate-preview" style="
-                        width: 100%;
-                        max-width: 1000px;
-                        height: 707px;
-                        background: white;
-                        border: 1px solid #ddd;
-                        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-                        position: relative;
-                        overflow: auto;
-                        margin-top: 15px;
-                    ">
-                        <!-- Preview will be rendered here -->
-                    </div>
+                <div class="gps-cd-switch" role="tablist" aria-label="<?php esc_attr_e('Certificate type', 'gps-courses'); ?>">
+                    <?php foreach ($types as $type => $label) : $on = $type === $active_tab; ?>
+                        <button type="button" role="tab" class="gps-cert-tab<?php echo $on ? ' is-active' : ''; ?>"
+                                id="gps-cd-tab-<?php echo esc_attr($type); ?>"
+                                aria-controls="gps-cd-panel-<?php echo esc_attr($type); ?>"
+                                aria-selected="<?php echo $on ? 'true' : 'false'; ?>"
+                                tabindex="<?php echo $on ? '0' : '-1'; ?>"
+                                data-tab="<?php echo esc_attr($type); ?>"><?php echo esc_html($label); ?></button>
+                    <?php endforeach; ?>
                 </div>
-            </div>
+            </header>
+            <hr class="wp-header-end">
+
+            <?php settings_errors(); ?>
+
+            <?php
+            foreach ($types as $type => $label) {
+                self::render_panel($type, $label, $type === $active_tab);
+            }
+            ?>
         </div>
-
-        <script type="text/javascript">
-        jQuery(document).ready(function($) {
-            // Detect active tab
-            var activeTab = '<?php echo esc_js($active_tab); ?>';
-
-            // Tab switching (instant, no page reload)
-            $('.gps-cert-tab').on('click', function(e) {
-                e.preventDefault();
-                var targetTab = $(this).data('tab');
-
-                // Update active tab
-                activeTab = targetTab;
-
-                // Update tab navigation
-                $('.gps-cert-tab').removeClass('nav-tab-active');
-                $(this).addClass('nav-tab-active');
-
-                // Show/hide tab content
-                $('.gps-cert-tab-content').hide();
-                $('[data-tab-content="' + targetTab + '"]').show();
-
-                // Re-initialize color pickers for newly visible tab
-                $('[data-tab-content="' + targetTab + '"] .gps-color-picker').wpColorPicker();
-
-                // Update preview for new tab
-                renderLivePreview(targetTab);
-            });
-
-            // Color picker (initialize for visible tab)
-            $('[data-tab-content="' + activeTab + '"] .gps-color-picker').wpColorPicker();
-
-            // Function to collect settings
-            function collectSettings(certificateType) {
-                var settings = {};
-                var settingsPrefix = certificateType === 'seminar' ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-                var activeForm = $('[data-tab-content="' + certificateType + '"]').find('form');
-
-                activeForm.find('[name^="' + settingsPrefix + '"]').each(function() {
-                    var name = $(this).attr('name');
-                    if (name) {
-                        var key = name.replace(settingsPrefix + '[', '').replace(']', '');
-                        if ($(this).attr('type') === 'checkbox') {
-                            settings[key] = $(this).is(':checked');
-                        } else {
-                            settings[key] = $(this).val();
-                        }
-                    }
-                });
-
-                return settings;
-            }
-
-            // Function to render live preview
-            function renderLivePreview(certificateType) {
-                var settings = collectSettings(certificateType);
-                var previewId = certificateType === 'seminar' ? '#seminar-certificate-preview' : '#course-certificate-preview';
-                var $preview = $(previewId);
-
-                // Get colors
-                var headerBg = settings.header_bg_color || '#193463';
-                var headerText = settings.header_text_color || '#FFFFFF';
-                var primaryColor = settings.primary_color || '#193463';
-                var secondaryColor = settings.secondary_color || '#BC9D67';
-                var dateColor = settings.date_color || '#3498db';
-                var codeBg = settings.code_bg_color || '#BC9D67';
-
-                // Build HTML preview (landscape A4 scaled to fit - 297mm x 210mm = 1.414 ratio)
-                var html = '<div style="width: 100%; height: 100%; padding: 15px; font-family: Helvetica, Arial, sans-serif; position: relative; box-sizing: border-box;">';
-
-                // Inner container with landscape aspect ratio
-                html += '<div style="border: 2px solid #c8c8c8; border-radius: 8px; width: 100%; height: 100%; position: relative; padding: 15px; box-sizing: border-box;">';
-
-                // Header section
-                html += '<div style="background: ' + headerBg + '; color: ' + headerText + '; padding: 18px; text-align: center; border-radius: 4px; margin-bottom: 15px;">';
-                if (settings.logo) {
-                    html += '<img src="' + settings.logo + '" style="max-height: 50px; max-width: 250px;" />';
-                } else {
-                    html += '<div style="font-size: 24px; font-weight: bold;">' + (settings.header_title || 'GPS DENTAL') + '</div>';
-                    html += '<div style="font-size: 16px; color: ' + headerText + '; margin-top: 3px;">' + (settings.header_subtitle || 'TRAINING') + '</div>';
-                }
-                html += '</div>';
-
-                // Main title
-                html += '<div style="text-align: center; margin: 12px 0 8px 0;">';
-                html += '<div style="font-size: 32px; font-weight: bold; color: ' + primaryColor + '; letter-spacing: 2px;">' + (settings.main_title || 'CERTIFICATE') + '</div>';
-                html += '<div style="font-size: 14px; color: ' + primaryColor + '; margin-top: 3px; letter-spacing: 1px;">' + (settings.main_subtitle || 'OF COMPLETION') + '</div>';
-                html += '</div>';
-
-                // Description
-                html += '<div style="text-align: center; margin: 8px 30px; font-size: 10px; line-height: 1.4; color: #555;">';
-                html += (settings.description_text || 'This letter certifies completion of the course.');
-                html += '</div>';
-
-                // Participant name
-                html += '<div style="text-align: center; margin: 10px 0 4px 0; font-size: 24px; font-weight: bold; color: ' + primaryColor + ';">John Doe Sample</div>';
-
-                // Program provider
-                if (settings.program_provider) {
-                    html += '<div style="text-align: center; margin: 4px 0; font-size: 10px; font-weight: bold; color: #444;">';
-                    html += settings.program_provider;
-                    html += '</div>';
-                }
-
-                if (certificateType === 'seminar') {
-                    // CE Credits box
-                    html += '<div style="text-align: center; margin: 15px 0;">';
-                    html += '<div style="background: ' + secondaryColor + '; color: white; padding: 8px 25px; display: inline-block; border-radius: 4px; font-weight: bold; font-size: 15px;">24 CE Credits Earned</div>';
-                    html += '</div>';
-
-                    // Period dates
-                    html += '<div style="text-align: center; margin: 12px 0; font-size: 14px; font-weight: bold; color: ' + dateColor + ';">January 1, 2025 - June 30, 2025</div>';
-                } else {
-                    // Event date
-                    html += '<div style="text-align: center; margin: 8px 0; font-size: 12px; color: ' + dateColor + ';">March 6-7, 2026</div>';
-
-                    // Course Title label and value
-                    html += '<div style="text-align: center; margin: 8px 0; font-size: 10px; color: #999;">' + (settings.course_title_label || 'Course Title') + '</div>';
-                    html += '<div style="text-align: center; margin: 3px 0; font-size: 16px; font-weight: bold; color: ' + primaryColor + ';">Sample Course Title - Advanced Dental Implants</div>';
-
-                    // CE Credits
-                    html += '<div style="text-align: center; margin: 8px 0; font-size: 12px; font-weight: bold; color: ' + secondaryColor + ';">7 CE Credit Hours</div>';
-                }
-
-                // Certificate code
-                html += '<div style="text-align: center; margin: 10px 0;">';
-                html += '<div style="background: ' + codeBg + '; color: white; padding: 5px 16px; display: inline-block; border-radius: 4px; font-size: 10px; font-weight: bold;">';
-                html += (settings.code_label || 'CODE') + ' #PREVIEW-' + Math.random().toString(36).substr(2, 6).toUpperCase();
-                html += '</div>';
-                html += '</div>';
-
-                // Signature section
-                if (settings.signature_image) {
-                    html += '<div style="text-align: center; margin: 12px 0 6px 0;">';
-                    html += '<img src="' + settings.signature_image + '" style="max-height: 40px; max-width: 160px;" />';
-                    html += '</div>';
-                } else {
-                    html += '<div style="text-align: center; margin: 12px 0 6px 0; font-size: 30px; color: #bbb;">&#10003;</div>';
-                }
-
-                // Instructor label
-                html += '<div style="text-align: center; margin: 4px 0; font-size: 10px; font-weight: bold; color: ' + primaryColor + ';">';
-                html += (settings.instructor_label || 'Instructor Name:') + ' Carlos Castro DDS, FACP';
-                html += '</div>';
-
-                // Course method
-                if (certificateType !== 'seminar') {
-                    html += '<div style="text-align: center; margin: 3px 0; font-size: 10px; font-weight: bold; color: ' + primaryColor + ';">';
-                    html += (settings.course_method_label || 'Course Method:') + ' ' + (settings.course_method_default || 'In Person');
-                    html += '</div>';
-
-                    // Location
-                    html += '<div style="text-align: center; margin: 3px 0; font-size: 10px; color: #555;">';
-                    html += (settings.location_label || 'Course Location:') + ' GPS Dental Training Center';
-                    html += '</div>';
-                }
-
-                // Program name (for seminars)
-                if (certificateType === 'seminar') {
-                    html += '<div style="text-align: center; margin: 4px 0; font-size: 10px; font-weight: bold; color: ' + primaryColor + ';">GPS Monthly Seminars Program</div>';
-                }
-
-                // QR Code placeholder (positioned at bottom right or left based on settings)
-                if (settings.enable_qr_code == '1' || settings.enable_qr_code === true) {
-                    var qrPosition = settings.qr_code_position === 'bottom-left' ? 'left: 25px;' : 'right: 25px;';
-                    html += '<div style="position: absolute; bottom: 25px; ' + qrPosition + ' width: 70px; height: 70px; background: #fff; border: 2px solid #ddd; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #999; text-align: center; padding: 5px; box-sizing: border-box;">QR Code</div>';
-                }
-
-                // PACE section at bottom
-                if (settings.show_pace == '1' || settings.show_pace === true) {
-                    var paceMargin = '';
-                    if (settings.enable_qr_code == '1' || settings.enable_qr_code === true) {
-                        // Adjust PACE section width if QR code is present
-                        if (settings.qr_code_position === 'bottom-left') {
-                            paceMargin = 'left: 110px;';
-                        } else {
-                            paceMargin = 'right: 110px;';
-                        }
-                    }
-                    html += '<div style="position: absolute; bottom: 25px; left: ' + (settings.qr_code_position === 'bottom-left' ? '110px' : '25px') + '; right: ' + (settings.qr_code_position === 'bottom-left' ? '25px' : '110px') + '; background: #f0f5fa; padding: 12px 15px; border-radius: 5px; font-size: 10px; line-height: 1.5; color: #444;">';
-                    html += (settings.pace_text || 'GPS Dental Training LLC.<br>Nationally Approved PACE Program Provider for FAGD/MAGD credit.').replace(/\n/g, '<br>');
-                    html += '</div>';
-                }
-
-                html += '</div></div>';
-
-                $preview.html(html);
-            }
-
-            // Initial preview render
-            renderLivePreview(activeTab);
-
-            // Update preview when settings change
-            $('input, textarea, select').on('change keyup', function() {
-                renderLivePreview(activeTab);
-            });
-
-            // Update preview when color picker changes
-            $('.gps-color-picker').on('change', function() {
-                renderLivePreview(activeTab);
-            });
-
-            // PDF Generation Button
-            $('#generate-pdf-btn').on('click', function() {
-                var button = $(this);
-                var certificateType = activeTab;
-
-                button.prop('disabled', true).text('<?php _e('Generating PDF...', 'gps-courses'); ?>');
-
-                var settings = collectSettings(certificateType);
-
-                // Determine which action to use based on certificate type
-                var ajaxAction = certificateType === 'seminar' ? 'gps_preview_seminar_certificate' : 'gps_preview_certificate';
-                var ajaxNonce = certificateType === 'seminar' ? '<?php echo wp_create_nonce('gps_preview_seminar_certificate'); ?>' : '<?php echo wp_create_nonce('gps_preview_certificate'); ?>';
-
-                $.ajax({
-                    url: ajaxurl,
-                    type: 'POST',
-                    data: {
-                        action: ajaxAction,
-                        settings: settings,
-                        nonce: ajaxNonce
-                    },
-                    xhrFields: {
-                        responseType: 'blob'
-                    },
-                    success: function(blob) {
-                        var url = window.URL.createObjectURL(blob);
-                        window.open(url, '_blank');
-                        button.prop('disabled', false).html('<span class="dashicons dashicons-download" style="margin-top: 3px;"></span> <?php _e('Generate PDF Preview', 'gps-courses'); ?>');
-                    },
-                    error: function(xhr, status, error) {
-                        alert('<?php _e('Error generating PDF. Please try again.', 'gps-courses'); ?>');
-                        button.prop('disabled', false).html('<span class="dashicons dashicons-download" style="margin-top: 3px;"></span> <?php _e('Generate PDF Preview', 'gps-courses'); ?>');
-                    }
-                });
-            });
-
-            // Image upload
-            $('.gps-upload-button').on('click', function(e) {
-                e.preventDefault();
-                var button = $(this);
-                var inputField = button.siblings('.gps-logo-input');
-                var previewImage = button.siblings('.gps-logo-preview');
-
-                var uploader = wp.media({
-                    title: '<?php _e('Select Logo', 'gps-courses'); ?>',
-                    button: { text: '<?php _e('Use this image', 'gps-courses'); ?>' },
-                    multiple: false
-                }).on('select', function() {
-                    var attachment = uploader.state().get('selection').first().toJSON();
-                    inputField.val(attachment.url);
-                    if (previewImage.length) {
-                        previewImage.attr('src', attachment.url).show();
-                    } else {
-                        button.before('<img src="' + attachment.url + '" class="gps-logo-preview" style="max-width: 200px; display: block; margin: 10px 0;">');
-                    }
-                }).open();
-            });
-
-            // Remove image
-            $('.gps-remove-button').on('click', function(e) {
-                e.preventDefault();
-                var button = $(this);
-                var inputField = button.siblings('.gps-logo-input');
-                var previewImage = button.siblings('.gps-logo-preview');
-
-                inputField.val('');
-                previewImage.hide();
-            });
-        });
-        </script>
-
-        <style>
-            .form-table th {
-                width: 250px;
-            }
-            .gps-logo-preview {
-                max-width: 200px;
-                height: auto;
-                display: block;
-                margin: 10px 0;
-                border: 1px solid #ddd;
-                padding: 5px;
-                background: #fff;
-            }
-            .gps-upload-button,
-            .gps-remove-button {
-                margin-top: 5px;
-            }
-            .gps-field-description {
-                color: #666;
-                font-style: italic;
-                margin-top: 5px;
-            }
-        </style>
         <?php
+    }
+
+    /**
+     * One certificate type: its own form (option group), cards and live preview.
+     */
+    protected static function render_panel($type, $label, $active) {
+        $is_seminar = 'seminar' === $type;
+        $group      = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
+        $page       = $is_seminar ? 'gps-seminar-certificate-settings' : self::PAGE;
+        $fields     = self::registered_fields($page);
+        $p          = 'gps-cd-' . $type;
+        self::$placed = [];
+        ?>
+        <div class="gps-cert-tab-content gps-cd-panel" id="gps-cd-panel-<?php echo esc_attr($type); ?>" role="tabpanel"
+             aria-labelledby="gps-cd-tab-<?php echo esc_attr($type); ?>" data-tab-content="<?php echo esc_attr($type); ?>"<?php echo $active ? '' : ' hidden'; ?>>
+            <form method="post" action="options.php" id="<?php echo esc_attr($type); ?>-certificate-form" class="gps-cd-form" data-type="<?php echo esc_attr($type); ?>">
+                <?php settings_fields($group); ?>
+
+                <div class="gps-cd-layout">
+                    <aside class="gps-set-card gps-cd-preview" aria-labelledby="<?php echo esc_attr($p); ?>-preview-title">
+                        <div class="gps-cd-preview__head">
+                            <h2 id="<?php echo esc_attr($p); ?>-preview-title"><?php esc_html_e('Preview', 'gps-courses'); ?> <span><?php esc_html_e('· sample attendee', 'gps-courses'); ?></span></h2>
+                            <button type="button" class="gps-set-btn gps-set-btn--secondary gps-cd-pdf" data-type="<?php echo esc_attr($type); ?>">
+                                <span class="dashicons dashicons-download" aria-hidden="true"></span>
+                                <span class="gps-cd-pdf__label"><?php esc_html_e('Download PDF preview', 'gps-courses'); ?></span>
+                            </button>
+                        </div>
+                        <div class="gps-cd-stage gps-cd-stage--<?php echo $is_seminar ? 'a4' : 'letter'; ?>">
+                            <div id="<?php echo esc_attr($type); ?>-certificate-preview" class="certificate-preview" role="img" aria-label="<?php echo esc_attr(sprintf(/* translators: %s: certificate type */ __('%s preview', 'gps-courses'), $label)); ?>"></div>
+                        </div>
+                        <p class="gps-set-help">
+                            <?php
+                            echo esc_html($is_seminar
+                                ? __('A4, landscape. The preview updates as you type; "Download PDF preview" renders the real PDF with these settings before you save.', 'gps-courses')
+                                : __('Letter, landscape. The preview updates as you type; "Download PDF preview" renders the real PDF with these settings before you save.', 'gps-courses'));
+                            ?>
+                        </p>
+                    </aside>
+
+                    <div class="gps-cd-cards">
+                        <?php
+                        // 1. Logos and signature
+                        self::card_open($p . '-images', __('Logos and signature', 'gps-courses'), __('PNG with a transparent background works best.', 'gps-courses'));
+                        echo '<div class="gps-cd-images">';
+                        self::field($fields, 'logo', ['title' => __('Certificate logo', 'gps-courses'), 'description' => __('Top band · about 400×100 px', 'gps-courses'), 'on_header' => true]);
+                        self::field($fields, 'signature_image', ['title' => __('Instructor signature', 'gps-courses'), 'description' => __('Above the instructor line', 'gps-courses')]);
+                        self::field($fields, 'pace_logo', ['title' => __('PACE logo', 'gps-courses'), 'description' => __('Next to the PACE statement', 'gps-courses')]);
+                        echo '</div>';
+                        self::card_close();
+
+                        // 2. Texts
+                        self::card_open($p . '-texts', __('Texts', 'gps-courses'));
+                        echo '<div class="gps-cd-grid">';
+                        self::field($fields, 'main_title', ['title' => __('Main title', 'gps-courses')]);
+                        self::field($fields, 'main_subtitle', ['title' => __('Subtitle', 'gps-courses')]);
+                        self::field($fields, 'description_text', ['title' => __('Description', 'gps-courses'), 'span' => true, 'rows' => 3]);
+                        self::field($fields, 'program_provider', ['title' => __('Program provider', 'gps-courses')]);
+                        self::field($fields, 'course_title_label', ['title' => __('Course title label', 'gps-courses')]);
+                        self::field($fields, 'code_label', ['title' => __('Certificate code label', 'gps-courses')]);
+                        self::field($fields, 'header_title', ['title' => __('Header title (if no logo)', 'gps-courses')]);
+                        self::field($fields, 'header_subtitle', ['title' => __('Header subtitle (if no logo)', 'gps-courses')]);
+                        echo '</div>';
+                        self::card_close();
+
+                        // 3. Instructor, method and location (seminars: instructor only)
+                        if ($is_seminar) {
+                            self::card_open($p . '-people', __('Instructor', 'gps-courses'), __('Label printed before the instructor name.', 'gps-courses'));
+                        } else {
+                            self::card_open($p . '-people', __('Instructor, method and location', 'gps-courses'), __('Labels printed before each course\'s values; the default method is used when a course has none.', 'gps-courses'));
+                        }
+                        echo '<div class="gps-cd-grid">';
+                        self::field($fields, 'instructor_label', ['title' => __('Instructor label', 'gps-courses')]);
+                        self::field($fields, 'location_label', ['title' => __('Location label', 'gps-courses')]);
+                        self::field($fields, 'course_method_label', ['title' => __('Course method label', 'gps-courses')]);
+                        self::field($fields, 'course_method_default', ['title' => __('Default course method', 'gps-courses')]);
+                        echo '</div>';
+                        self::card_close();
+
+                        // 4. PACE and validation
+                        self::card_open($p . '-pace', __('PACE and validation', 'gps-courses'), __('Provider #421027 · the PACE logo is set above.', 'gps-courses'));
+                        echo '<div class="gps-set-fields">';
+                        self::field($fields, 'pace_text', ['title' => __('PACE statement', 'gps-courses'), 'rows' => 8]);
+                        echo '<div class="gps-cd-inline">';
+                        self::field($fields, 'show_pace', ['label' => __('Show the PACE section', 'gps-courses')]);
+                        self::field($fields, 'enable_qr_code', ['label' => __('Validation QR code', 'gps-courses'), 'description' => null]);
+                        self::field($fields, 'qr_code_position', ['title' => __('QR position', 'gps-courses'), 'inline' => true]);
+                        echo '</div></div>';
+                        self::card_close();
+
+                        // 5. Colors
+                        self::card_open($p . '-colors', __('Colors', 'gps-courses'), '', '<button type="button" class="gps-cd-linkbtn" data-gps-cd-brand>' . esc_html__('Use GPS brand colors', 'gps-courses') . '</button>');
+                        echo '<div class="gps-cd-swatches">';
+                        self::field($fields, 'header_bg_color', ['title' => __('Header background', 'gps-courses')]);
+                        self::field($fields, 'header_text_color', ['title' => __('Header text', 'gps-courses')]);
+                        self::field($fields, 'primary_color', ['title' => __('Titles', 'gps-courses')]);
+                        self::field($fields, 'secondary_color', ['title' => __('Accents (CE credits)', 'gps-courses')]);
+                        self::field($fields, 'date_color', ['title' => __('Dates', 'gps-courses')]);
+                        self::field($fields, 'code_bg_color', ['title' => __('Code background', 'gps-courses')]);
+                        echo '</div>';
+                        self::card_close();
+
+                        // 6. Text sizes (collapsed)
+                        $sizes = [
+                            'header_title_size'    => __('Header title', 'gps-courses'),
+                            'header_subtitle_size' => __('Header subtitle', 'gps-courses'),
+                            'main_title_size'      => __('Main title', 'gps-courses'),
+                            'main_subtitle_size'   => __('Subtitle', 'gps-courses'),
+                            'attendee_name_size'   => __('Attendee name', 'gps-courses'),
+                            'event_title_size'     => __('Course title', 'gps-courses'),
+                            'description_size'     => __('Description', 'gps-courses'),
+                            'date_size'            => __('Date', 'gps-courses'),
+                            'footer_size'          => __('Footer info', 'gps-courses'),
+                            'pace_text_size'       => __('PACE text', 'gps-courses'),
+                        ];
+                        $count = count(array_intersect_key($sizes, $fields));
+                        ?>
+                        <details class="gps-set-card gps-cd-sizes">
+                            <summary>
+                                <span class="gps-cd-sizes__title"><?php esc_html_e('Text sizes', 'gps-courses'); ?></span>
+                                <span class="gps-cd-sizes__hint"><?php echo esc_html(sprintf(/* translators: %d: number of sizes */ __('%d sizes in pt · only if a long name or title doesn\'t fit', 'gps-courses'), $count)); ?></span>
+                            </summary>
+                            <div class="gps-cd-sizes__grid">
+                                <?php
+                                foreach ($sizes as $id => $title) {
+                                    self::field($fields, $id, ['title' => $title]);
+                                }
+                                ?>
+                            </div>
+                        </details>
+                        <?php
+                        self::render_leftovers($fields, $p);
+                        ?>
+                    </div>
+                </div>
+
+                <div class="gps-cd-savebar" data-gps-cd-savebar>
+                    <p class="gps-cd-savebar__status" aria-live="polite">
+                        <strong><?php echo esc_html($label); ?></strong>
+                        <span aria-hidden="true">·</span>
+                        <span data-gps-cd-status><?php esc_html_e('No unsaved changes', 'gps-courses'); ?></span>
+                    </p>
+                    <div class="gps-cd-savebar__actions">
+                        <button type="button" class="gps-set-btn gps-cd-btn-discard" data-gps-cd-discard disabled><?php esc_html_e('Discard', 'gps-courses'); ?></button>
+                        <button type="submit" name="submit" class="gps-set-btn gps-cd-btn-save"><?php esc_html_e('Save changes', 'gps-courses'); ?></button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <?php
+    }
+
+    /**
+     * Fields registered for a settings page, keyed by id (WordPress keeps them per section).
+     */
+    protected static function registered_fields($page) {
+        global $wp_settings_fields;
+        $out = [];
+        if (empty($wp_settings_fields[$page]) || !is_array($wp_settings_fields[$page])) {
+            return $out;
+        }
+        foreach ($wp_settings_fields[$page] as $section) {
+            foreach ((array) $section as $id => $field) {
+                $out[$id] = $field;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Render one registered field with its own callback; $extra overrides its args (label, layout).
+     */
+    protected static function field(array $fields, $id, array $extra = []) {
+        if (!isset($fields[$id]) || isset(self::$placed[$id])) {
+            return;
+        }
+        self::$placed[$id] = true;
+        $field = $fields[$id];
+        $args  = array_merge(is_array($field['args']) ? $field['args'] : [], $extra);
+        if (!isset($args['id'])) {
+            $args['id'] = $id;
+        }
+        if (!array_key_exists('title', $args)) {
+            $args['title'] = $field['title'];
+        }
+        call_user_func($field['callback'], $args);
+    }
+
+    /**
+     * Safety net: any registered field not placed in a card still posts with the form,
+     * so saving never drops an option.
+     */
+    protected static function render_leftovers(array $fields, $prefix) {
+        $left = array_diff_key($fields, self::$placed);
+        if (!$left) {
+            return;
+        }
+        self::card_open($prefix . '-more', __('More', 'gps-courses'));
+        echo '<div class="gps-cd-grid">';
+        foreach (array_keys($left) as $id) {
+            self::field($fields, $id);
+        }
+        echo '</div>';
+        self::card_close();
+    }
+
+    /** Opens a section card (Settings card classes). $action is trusted HTML shown next to the title. */
+    protected static function card_open($id, $title, $lead = '', $action = '') {
+        echo '<section class="gps-set-card gps-cd-card" id="' . esc_attr($id) . '" aria-labelledby="' . esc_attr($id) . '-title">';
+        echo '<header class="gps-set-card__head' . ('' !== $action ? ' gps-cd-card__head--action' : '') . '"><div class="gps-cd-card__titles">';
+        echo '<h2 id="' . esc_attr($id) . '-title">' . esc_html($title) . '</h2>';
+        if ('' !== $lead) {
+            echo '<p>' . esc_html($lead) . '</p>';
+        }
+        echo '</div>' . $action . '</header>'; // $action built by the caller with escaped parts
+    }
+
+    protected static function card_close() {
+        echo '</section>';
     }
 
     // Section Callbacks
@@ -1211,149 +1128,167 @@ class Certificate_Settings {
     }
 
     // Field Callbacks
-    public static function text_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
+    // Each one prints a complete field (label above the control) in the GPS admin style.
+    // Names and ids stay "<option>[<key>]" and "<option>_<key>" for both certificate types.
+
+    /** Option name, field key, input id and current value of a field. */
+    protected static function field_context($args, $default = '') {
+        $id            = isset($args['id']) ? $args['id'] : '';
+        $is_seminar    = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
         $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? '') : self::get($args['id'], $args['default'] ?? '');
-        ?>
-        <input type="text"
-               id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-               name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]"
-               value="<?php echo esc_attr($value); ?>"
-               class="regular-text">
-        <?php
-        if (isset($args['description'])) {
-            echo '<p class="gps-field-description">' . esc_html($args['description']) . '</p>';
+        $default       = array_key_exists('default', $args) ? $args['default'] : $default;
+        $value         = $is_seminar ? self::get_seminar($id, $default) : self::get($id, $default);
+        return [$settings_name, $id, $settings_name . '_' . $id, $value];
+    }
+
+    /** Help text under a field; returns the aria-describedby attribute (or ''). */
+    protected static function field_help($args, $input_id) {
+        if (!isset($args['description']) || '' === $args['description']) {
+            return '';
         }
+        return ' aria-describedby="' . esc_attr($input_id . '-help') . '"';
+    }
+
+    protected static function print_field_help($args, $input_id) {
+        if (isset($args['description']) && '' !== $args['description']) {
+            echo '<p class="gps-set-help" id="' . esc_attr($input_id . '-help') . '">' . esc_html($args['description']) . '</p>';
+        }
+    }
+
+    protected static function field_title($args) {
+        return isset($args['title']) ? $args['title'] : '';
+    }
+
+    public static function text_field_callback($args) {
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, '');
+        ?>
+        <div class="gps-set-field<?php echo !empty($args['span']) ? ' gps-cd-span' : ''; ?>">
+            <label for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html(self::field_title($args)); ?></label>
+            <input type="text"
+                   id="<?php echo esc_attr($input_id); ?>"
+                   name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
+                   value="<?php echo esc_attr($value); ?>"<?php echo self::field_help($args, $input_id); ?>>
+            <?php self::print_field_help($args, $input_id); ?>
+        </div>
+        <?php
     }
 
     public static function textarea_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? '') : self::get($args['id'], $args['default'] ?? '');
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, '');
+        $rows = isset($args['rows']) ? (int) $args['rows'] : 5;
         ?>
-        <textarea id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-                  name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]"
-                  rows="5"
-                  class="large-text"><?php echo esc_textarea($value); ?></textarea>
+        <div class="gps-set-field<?php echo !empty($args['span']) ? ' gps-cd-span' : ''; ?>">
+            <label for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html(self::field_title($args)); ?></label>
+            <textarea id="<?php echo esc_attr($input_id); ?>"
+                      name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
+                      rows="<?php echo esc_attr($rows); ?>"<?php echo self::field_help($args, $input_id); ?>><?php echo esc_textarea($value); ?></textarea>
+            <?php self::print_field_help($args, $input_id); ?>
+        </div>
         <?php
-        if (isset($args['description'])) {
-            echo '<p class="gps-field-description">' . esc_html($args['description']) . '</p>';
-        }
     }
 
     public static function color_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? '#000000') : self::get($args['id'], $args['default'] ?? '#000000');
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, '#000000');
         ?>
-        <input type="text"
-               id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-               name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]"
-               value="<?php echo esc_attr($value); ?>"
-               class="gps-color-picker">
+        <div class="gps-set-field gps-cd-swatch">
+            <label class="gps-set-label" id="<?php echo esc_attr($input_id); ?>-label" for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html(self::field_title($args)); ?></label>
+            <input type="text"
+                   id="<?php echo esc_attr($input_id); ?>"
+                   name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
+                   value="<?php echo esc_attr($value); ?>"
+                   class="gps-color-picker"
+                   data-gps-cd-key="<?php echo esc_attr($id); ?>">
+        </div>
         <?php
     }
 
     public static function checkbox_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? false) : self::get($args['id'], $args['default'] ?? false);
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, false);
+        $label = isset($args['label']) ? $args['label'] : (isset($args['title']) ? $args['title'] : __('Enable', 'gps-courses'));
         ?>
-        <label>
+        <div class="gps-cd-check">
             <input type="checkbox"
-                   id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-                   name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]"
+                   id="<?php echo esc_attr($input_id); ?>"
+                   name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
                    value="1"
-                   <?php checked($value, true); ?>>
-            <?php echo isset($args['label']) ? esc_html($args['label']) : __('Enable', 'gps-courses'); ?>
-        </label>
+                   <?php checked($value, true); ?><?php echo self::field_help($args, $input_id); ?>>
+            <label for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html($label); ?></label>
+            <?php self::print_field_help($args, $input_id); ?>
+        </div>
         <?php
-        if (isset($args['description'])) {
-            echo '<p class="gps-field-description">' . esc_html($args['description']) . '</p>';
-        }
     }
 
     public static function logo_field_callback($args) {
-        $id = isset($args['id']) ? $args['id'] : 'logo';
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($id, '') : self::get($id, '');
+        $args['id'] = isset($args['id']) ? $args['id'] : 'logo';
+        $args['default'] = '';
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, '');
+        $title = self::field_title($args);
+        $hint  = isset($args['description']) && '' !== $args['description']
+            ? $args['description']
+            : __('Recommended size: 400x100px (PNG format with transparency for best results)', 'gps-courses');
         ?>
-        <input type="hidden"
-               id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($id); ?>"
-               name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
-               value="<?php echo esc_url($value); ?>"
-               class="gps-logo-input">
-
-        <?php if ($value): ?>
-            <img src="<?php echo esc_url($value); ?>" class="gps-logo-preview">
-        <?php endif; ?>
-
-        <br>
-        <button type="button" class="button gps-upload-button">
-            <?php _e('Upload Image', 'gps-courses'); ?>
-        </button>
-
-        <?php if ($value): ?>
-            <button type="button" class="button gps-remove-button">
-                <?php _e('Remove Image', 'gps-courses'); ?>
-            </button>
-        <?php endif; ?>
-
-        <?php if (isset($args['description'])): ?>
-            <p class="gps-field-description">
-                <?php echo esc_html($args['description']); ?>
-            </p>
-        <?php else: ?>
-            <p class="gps-field-description">
-                <?php _e('Recommended size: 400x100px (PNG format with transparency for best results)', 'gps-courses'); ?>
-            </p>
-        <?php endif; ?>
+        <div class="gps-cd-image" data-gps-cd-image>
+            <span class="gps-cd-image__title" id="<?php echo esc_attr($input_id); ?>-title"><?php echo esc_html($title); ?></span>
+            <div class="gps-cd-image__box<?php echo !empty($args['on_header']) ? ' is-on-header' : ''; ?>">
+                <img src="<?php echo esc_url($value); ?>" alt="" class="gps-logo-preview"<?php echo $value ? '' : ' hidden'; ?>>
+                <span class="gps-cd-image__empty"<?php echo $value ? ' hidden' : ''; ?>><?php esc_html_e('No image', 'gps-courses'); ?></span>
+            </div>
+            <input type="hidden"
+                   id="<?php echo esc_attr($input_id); ?>"
+                   name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
+                   value="<?php echo esc_url($value); ?>"
+                   class="gps-logo-input">
+            <div class="gps-cd-image__actions">
+                <button type="button" class="gps-set-btn gps-set-btn--secondary gps-upload-button"
+                        aria-describedby="<?php echo esc_attr($input_id); ?>-title"><?php echo $value ? esc_html__('Change', 'gps-courses') : esc_html__('Choose image', 'gps-courses'); ?></button>
+                <button type="button" class="gps-set-btn gps-cd-btn-remove gps-remove-button"
+                        aria-label="<?php echo esc_attr(sprintf(/* translators: %s: image name */ __('Remove %s', 'gps-courses'), $title)); ?>"<?php echo $value ? '' : ' hidden'; ?>><?php esc_html_e('Remove', 'gps-courses'); ?></button>
+            </div>
+            <p class="gps-set-help"><?php echo esc_html($hint); ?></p>
+        </div>
         <?php
     }
 
     public static function number_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? 0) : self::get($args['id'], $args['default'] ?? 0);
-        $min = $args['min'] ?? 1;
-        $max = $args['max'] ?? 100;
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, 0);
+        $min  = $args['min'] ?? 1;
+        $max  = $args['max'] ?? 100;
         $step = $args['step'] ?? 1;
         ?>
-        <input type="number"
-               id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-               name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]"
-               value="<?php echo esc_attr($value); ?>"
-               min="<?php echo esc_attr($min); ?>"
-               max="<?php echo esc_attr($max); ?>"
-               step="<?php echo esc_attr($step); ?>"
-               class="small-text">
-        <span class="description"><?php _e('pt', 'gps-courses'); ?></span>
+        <div class="gps-set-field gps-cd-size">
+            <label for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html(self::field_title($args)); ?><span class="screen-reader-text"> (<?php esc_html_e('pt', 'gps-courses'); ?>)</span></label>
+            <span class="gps-cd-unit">
+                <input type="number"
+                       id="<?php echo esc_attr($input_id); ?>"
+                       name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"
+                       value="<?php echo esc_attr($value); ?>"
+                       min="<?php echo esc_attr($min); ?>"
+                       max="<?php echo esc_attr($max); ?>"
+                       step="<?php echo esc_attr($step); ?>"<?php echo self::field_help($args, $input_id); ?>>
+                <span aria-hidden="true"><?php esc_html_e('pt', 'gps-courses'); ?></span>
+            </span>
+            <?php self::print_field_help($args, $input_id); ?>
+        </div>
         <?php
-        if (isset($args['description'])) {
-            echo '<p class="gps-field-description">' . esc_html($args['description']) . '</p>';
-        }
     }
 
     public static function select_field_callback($args) {
-        $is_seminar = isset($args['settings_group']) && $args['settings_group'] === 'seminar';
-        $settings_name = $is_seminar ? 'gps_seminar_certificate_settings' : 'gps_certificate_settings';
-        $value = $is_seminar ? self::get_seminar($args['id'], $args['default'] ?? '') : self::get($args['id'], $args['default'] ?? '');
+        list($settings_name, $id, $input_id, $value) = self::field_context($args, '');
         $options = $args['options'] ?? [];
         ?>
-        <select id="<?php echo esc_attr($settings_name); ?>_<?php echo esc_attr($args['id']); ?>"
-                name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($args['id']); ?>]">
-            <?php foreach ($options as $key => $label): ?>
-                <option value="<?php echo esc_attr($key); ?>" <?php selected($value, $key); ?>>
-                    <?php echo esc_html($label); ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
+        <div class="gps-set-field<?php echo !empty($args['inline']) ? ' gps-cd-field-inline' : ''; ?>">
+            <label for="<?php echo esc_attr($input_id); ?>"><?php echo esc_html(self::field_title($args)); ?></label>
+            <select id="<?php echo esc_attr($input_id); ?>"
+                    name="<?php echo esc_attr($settings_name); ?>[<?php echo esc_attr($id); ?>]"<?php echo self::field_help($args, $input_id); ?>>
+                <?php foreach ($options as $key => $label): ?>
+                    <option value="<?php echo esc_attr($key); ?>" <?php selected($value, $key); ?>>
+                        <?php echo esc_html($label); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <?php self::print_field_help($args, $input_id); ?>
+        </div>
         <?php
-        if (isset($args['description'])) {
-            echo '<p class="gps-field-description">' . esc_html($args['description']) . '</p>';
-        }
     }
 
     public static function font_sizes_section_callback() {

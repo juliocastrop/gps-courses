@@ -1,0 +1,217 @@
+/* GPS Courses › Certificates › Design (admin.php?page=gps-certificate-settings).
+ * Builds on admin-settings.css (the page wrapper is #gps-settings, so the Settings
+ * tokens, header, cards, fields and buttons apply as they are). Only what the
+ * design screen adds lives here, scoped under #gps-settings.gps-cd. */
+
+#gps-settings.gps-cd {
+    --cd-gold: #DDC89D;
+    --cd-tint: #e8eef8;
+    margin-bottom: 24px;
+}
+
+#gps-settings.gps-cd summary:focus-visible,
+#gps-settings.gps-cd .gps-cert-tab:focus-visible {
+    outline: 2px solid var(--st-blue);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+/* Header: title + certificate type switch */
+#gps-settings.gps-cd .gps-cd-header {
+    flex-direction: row; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 20px;
+}
+#gps-settings.gps-cd .gps-cd-header__text { display: flex; flex-direction: column; gap: 4px; flex: 1 1 420px; min-width: 0; }
+#gps-settings.gps-cd .gps-cd-lead { font-size: 14px; color: var(--st-muted); max-width: 80ch; }
+
+#gps-settings.gps-cd .gps-cd-switch {
+    display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 4px;
+    background: var(--st-card); border: 1px solid var(--st-line); border-radius: 10px;
+}
+#gps-settings.gps-cd .gps-cert-tab {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 40px; margin: 0; padding: 0 14px;
+    border: 0; border-radius: 7px; background: none; box-shadow: none; cursor: pointer;
+    font-family: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.2; color: var(--st-text-2); white-space: nowrap;
+}
+#gps-settings.gps-cd .gps-cert-tab:hover { background: var(--st-line-soft); color: var(--st-navy); }
+#gps-settings.gps-cd .gps-cert-tab.is-active,
+#gps-settings.gps-cd .gps-cert-tab[aria-selected="true"] { background: var(--cd-tint); color: var(--st-navy); box-shadow: inset 0 0 0 1px #c9d6ec; }
+
+#gps-settings.gps-cd > .notice,
+#gps-settings.gps-cd > .settings-error,
+#gps-settings.gps-cd > div.updated,
+#gps-settings.gps-cd > div.error { margin: 0 0 16px; border-radius: 8px; }
+
+/* Layout: cards + preview. Stacked (preview first) until the form is ~1000px wide */
+#gps-settings.gps-cd .gps-cd-form { margin: 0; container-type: inline-size; }
+#gps-settings.gps-cd .gps-cd-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "preview" "cards"; gap: 20px; align-items: start;
+}
+#gps-settings.gps-cd .gps-cd-cards { grid-area: cards; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#gps-settings.gps-cd .gps-cd-preview { grid-area: preview; display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
+
+@container (min-width: 1000px) {
+    #gps-settings.gps-cd .gps-cd-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas: "cards preview";
+    }
+    #gps-settings.gps-cd .gps-cd-preview { position: sticky; top: 48px; }
+}
+
+/* Cards */
+#gps-settings.gps-cd .gps-cd-card { padding: 18px 20px; }
+#gps-settings.gps-cd .gps-cd-card .gps-set-card__head { margin-bottom: 14px; gap: 2px; }
+#gps-settings.gps-cd .gps-cd-card .gps-set-card__head h2 { font-size: 16px; }
+#gps-settings.gps-cd .gps-cd-card .gps-set-card__head p { font-size: 12.5px; }
+#gps-settings.gps-cd .gps-cd-card__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#gps-settings.gps-cd .gps-cd-card__head--action { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+
+#gps-settings.gps-cd .gps-cd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 16px; }
+#gps-settings.gps-cd .gps-cd-span { grid-column: 1 / -1; }
+#gps-settings.gps-cd .gps-cd-grid input[type="text"],
+#gps-settings.gps-cd .gps-cd-grid textarea,
+#gps-settings.gps-cd .gps-set-fields textarea { max-width: none; }
+#gps-settings.gps-cd .gps-set-fields { gap: 14px; }
+#gps-settings.gps-cd .gps-set-field > label { font-size: 13px; }
+
+/* Text link-style button ("Use GPS brand colors") */
+#gps-settings.gps-cd .gps-cd-linkbtn {
+    display: inline-flex; align-items: center; min-height: 40px; margin: 0; padding: 0 8px;
+    border: 0; border-radius: 8px; background: none; box-shadow: none; cursor: pointer;
+    font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--st-blue);
+}
+#gps-settings.gps-cd .gps-cd-linkbtn:hover { background: var(--st-line-soft); color: var(--st-navy); }
+
+/* 1. Logos and signature */
+#gps-settings.gps-cd .gps-cd-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+#gps-settings.gps-cd .gps-cd-image {
+    display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px;
+    border: 1px solid var(--st-line); border-radius: 10px;
+}
+#gps-settings.gps-cd .gps-cd-image__title { font-size: 13px; font-weight: 700; color: var(--st-navy); }
+#gps-settings.gps-cd .gps-cd-image__box {
+    display: flex; align-items: center; justify-content: center; height: 72px; padding: 8px; overflow: hidden;
+    border-radius: 8px; background: #f4f6fa;
+}
+#gps-settings.gps-cd .gps-cd-image__box.is-on-header { background: var(--st-navy); }
+#gps-settings.gps-cd .gps-cd-image__box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+#gps-settings.gps-cd .gps-cd-image__empty { font-size: 12.5px; color: var(--st-muted); }
+#gps-settings.gps-cd .gps-cd-image__box.is-on-header .gps-cd-image__empty { color: #c9d3e6; }
+#gps-settings.gps-cd .gps-cd-image__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#gps-settings.gps-cd .gps-cd-image__actions .gps-set-btn { min-height: 40px; padding: 0 12px; font-size: 13px; }
+#gps-settings.gps-cd .gps-cd-image__actions .gps-upload-button { flex: 1 1 auto; }
+#gps-settings.gps-cd .gps-cd-btn-remove { background: #fff; border: 1px solid var(--st-input-line); color: var(--st-bad); }
+#gps-settings.gps-cd .gps-cd-btn-remove:hover,
+#gps-settings.gps-cd .gps-cd-btn-remove:focus { background: #fbeceb; border-color: var(--st-bad); color: var(--st-bad); }
+#gps-settings.gps-cd .gps-cd-image .gps-set-help { font-size: 11.5px; }
+
+/* 4. PACE: checkboxes + QR position in one row */
+#gps-settings.gps-cd .gps-cd-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
+#gps-settings.gps-cd .gps-cd-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+#gps-settings.gps-cd .gps-cd-check input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+#gps-settings.gps-cd .gps-cd-check input[type="checkbox"]:checked::before { width: 24px; height: 24px; margin: -3px 0 0 -3px; }
+#gps-settings.gps-cd .gps-cd-check label { font-size: 13.5px; font-weight: 600; color: var(--st-text); cursor: pointer; }
+#gps-settings.gps-cd .gps-cd-field-inline { flex-direction: row; align-items: center; gap: 10px; }
+#gps-settings.gps-cd .gps-cd-field-inline select { width: auto; min-width: 160px; }
+
+/* 5. Colors: swatch tiles around the WordPress color picker */
+#gps-settings.gps-cd .gps-cd-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+#gps-settings.gps-cd .gps-cd-swatch {
+    position: relative; gap: 8px; padding: 10px; border: 1px solid var(--st-line); border-radius: 10px;
+}
+#gps-settings.gps-cd .gps-cd-swatch .gps-set-label { font-size: 12.5px; font-weight: 600; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-container { display: block; position: relative; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-color-result.button {
+    display: flex; align-items: stretch; width: 100%; min-height: 40px; height: auto; margin: 0; padding: 0 0 0 44px;
+    border: 1px solid var(--st-input-line); border-radius: 8px; box-shadow: none; overflow: hidden;
+}
+#gps-settings.gps-cd .gps-cd-swatch .wp-color-result-text {
+    display: flex; align-items: center; flex: 1 1 auto; height: auto; padding: 0 10px; border-left: 1px solid var(--st-input-line);
+    border-radius: 0; background: #fff; line-height: 1.2;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--st-text-2);
+}
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-input-wrap { display: none; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-active .wp-picker-input-wrap { display: flex; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-input-wrap label { margin: 0; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-input-wrap input[type="text"] {
+    width: 7.5rem; min-height: 36px; padding: 4px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px;
+}
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-input-wrap .button { min-height: 36px; border-radius: 8px; }
+#gps-settings.gps-cd .gps-cd-swatch .wp-picker-holder { position: absolute; z-index: 40; top: 100%; left: 0; margin-top: 4px; }
+#gps-settings.gps-cd .gps-cd-swatch .iris-picker { box-shadow: 0 8px 24px rgba(19, 37, 77, .18); border-radius: 8px; }
+
+/* 6. Text sizes (collapsed) */
+#gps-settings.gps-cd .gps-cd-sizes { padding: 0; }
+#gps-settings.gps-cd .gps-cd-sizes summary {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+    min-height: 56px; padding: 12px 20px; border-radius: 12px; cursor: pointer; list-style: none;
+}
+#gps-settings.gps-cd .gps-cd-sizes summary::-webkit-details-marker { display: none; }
+#gps-settings.gps-cd .gps-cd-sizes__title { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--st-navy); }
+#gps-settings.gps-cd .gps-cd-sizes__title::before {
+    content: ""; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg); transition: transform .15s ease;
+}
+#gps-settings.gps-cd .gps-cd-sizes[open] .gps-cd-sizes__title::before { transform: rotate(45deg); }
+#gps-settings.gps-cd .gps-cd-sizes__hint { font-size: 12.5px; color: var(--st-muted); }
+#gps-settings.gps-cd .gps-cd-sizes__grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; padding: 4px 20px 18px;
+}
+#gps-settings.gps-cd .gps-cd-size > label { font-size: 12.5px; }
+#gps-settings.gps-cd .gps-cd-unit { position: relative; display: block; }
+#gps-settings.gps-cd .gps-cd-unit input[type="number"] { padding-right: 34px; }
+#gps-settings.gps-cd .gps-cd-unit > span {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: 12px; color: var(--st-muted);
+}
+
+/* Preview */
+#gps-settings.gps-cd .gps-cd-preview__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#gps-settings.gps-cd .gps-cd-preview__head h2 { margin: 0; padding: 0; font-size: 16px; font-weight: 700; color: var(--st-navy); }
+#gps-settings.gps-cd .gps-cd-preview__head h2 span { font-size: 12.5px; font-weight: 500; color: var(--st-muted); }
+#gps-settings.gps-cd .gps-cd-pdf { min-height: 40px; padding: 0 14px; font-size: 13.5px; }
+#gps-settings.gps-cd .gps-cd-pdf .dashicons { width: 18px; height: 18px; font-size: 18px; }
+#gps-settings.gps-cd .gps-cd-pdf[disabled] { opacity: .65; cursor: progress; }
+#gps-settings.gps-cd .gps-cd-stage {
+    position: relative; overflow: hidden; height: 0; padding-top: 77.3%; /* Letter landscape: 8.5 / 11 */
+    border: 1px solid var(--st-input-line); border-radius: 6px; background: #fff;
+}
+#gps-settings.gps-cd .gps-cd-stage--a4 { padding-top: 70.7%; } /* A4 landscape: 210 / 297 */
+#gps-settings.gps-cd .gps-cd-stage .certificate-preview {
+    position: absolute; top: 0; left: 0; width: 1000px; height: 773px; overflow: hidden;
+    background: #fff; transform-origin: 0 0; color: #17213a; font-size: 14px; line-height: normal;
+}
+#gps-settings.gps-cd .gps-cd-stage--a4 .certificate-preview { height: 707px; }
+
+/* Save bar */
+#gps-settings.gps-cd .gps-cd-savebar {
+    position: sticky; bottom: 0; z-index: 50; margin-top: 20px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+    padding: 12px 16px; border-radius: 12px; background: var(--st-navy); color: #fff;
+    box-shadow: 0 -6px 18px rgba(19, 37, 77, .12);
+}
+#gps-settings.gps-cd .gps-cd-savebar__status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; color: #c9d3e6; }
+#gps-settings.gps-cd .gps-cd-savebar__status strong { color: #fff; font-weight: 700; }
+#gps-settings.gps-cd .gps-cd-savebar.is-dirty [data-gps-cd-status] { color: var(--cd-gold); font-weight: 600; }
+#gps-settings.gps-cd .gps-cd-savebar.is-dirty [data-gps-cd-status]::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--cd-gold); vertical-align: 1px;
+}
+#gps-settings.gps-cd .gps-cd-savebar__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#gps-settings.gps-cd .gps-cd-savebar .gps-set-btn { min-height: 44px; }
+#gps-settings.gps-cd .gps-cd-btn-discard { background: transparent; border: 1px solid rgba(255, 255, 255, .45); color: #fff; }
+#gps-settings.gps-cd .gps-cd-btn-discard:hover:not([disabled]),
+#gps-settings.gps-cd .gps-cd-btn-discard:focus:not([disabled]) { background: rgba(255, 255, 255, .1); color: #fff; }
+#gps-settings.gps-cd .gps-cd-btn-discard[disabled] { opacity: .45; cursor: default; }
+#gps-settings.gps-cd .gps-cd-btn-save { padding: 0 20px; background: var(--cd-gold); border: 1px solid var(--cd-gold); color: var(--st-navy); font-weight: 800; }
+#gps-settings.gps-cd .gps-cd-btn-save:hover,
+#gps-settings.gps-cd .gps-cd-btn-save:focus { background: #e8d8b6; border-color: #e8d8b6; color: var(--st-navy); }
+#gps-settings.gps-cd .gps-cd-savebar .gps-set-btn:focus-visible { outline-color: #fff; }
+
+@media screen and (max-width: 782px) {
+    #gps-settings.gps-cd .gps-cd-switch { width: 100%; }
+    #gps-settings.gps-cd .gps-cert-tab { flex: 1 1 0; min-height: 44px; white-space: normal; text-align: center; }
+    #gps-settings.gps-cd .gps-cd-card { padding: 16px; }
+    #gps-settings.gps-cd .gps-cd-sizes summary { padding: 12px 16px; }
+    #gps-settings.gps-cd .gps-cd-sizes__grid { padding: 4px 16px 16px; }
+    #gps-settings.gps-cd .gps-cd-savebar { margin-left: -6px; margin-right: -6px; border-radius: 10px; }
+    #gps-settings.gps-cd .gps-cd-savebar__actions { flex: 1 1 100%; }
+    #gps-settings.gps-cd .gps-cd-savebar__actions .gps-set-btn { flex: 1 1 0; }
+}
