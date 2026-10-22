@@ -513,6 +513,17 @@ class Settings {
                 'extra'   => 'contact',
             ];
         }
+        if (class_exists(__NAMESPACE__ . '\\Legal_Page')) {
+            $legal = Legal_Page::page_id();
+            $rows['legal'] = [
+                'option'  => Legal_Page::OPT_TEMPLATE,
+                'value'   => Legal_Page::site_mode(),
+                'label'   => __('Terms & Privacy', 'gps-courses'),
+                'desc'    => __('The privacy policy page (WordPress Settings › Privacy). Its legal text stays editable where it is today; the GPS design splits it into sections with a table of contents and adds the "Our AI assistant (GIA)" section from the GIA settings.', 'gps-courses'),
+                'choices' => ['elementor' => __('Elementor', 'gps-courses'), 'gps' => $gps],
+                'preview' => $legal ? add_query_arg(Legal_Page::QUERY_ARG, '1', get_permalink($legal)) : '',
+            ];
+        }
         if (class_exists(__NAMESPACE__ . '\\Account_Tabs')) {
             $rows['account'] = [
                 'option'  => Account_Tabs::OPT,
