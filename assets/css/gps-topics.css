@@ -379,6 +379,7 @@
 #gps-catalog .gps-topic__notify-text p { margin: 6px 0 0; color: var(--gps-muted); line-height: 1.55; }
 #gps-catalog .gps-tsign { margin: 0; }
 #gps-catalog .gps-tsign__fields { display: grid; gap: 14px; }
+#gps-catalog .gps-tsign__fields[hidden] { display: none; }
 #gps-catalog .gps-tsign__field { display: grid; gap: 6px; }
 #gps-catalog .gps-tsign__field label {
     font-family: var(--gps-font);
