@@ -610,11 +610,10 @@ class Report_Data {
         ]);
         $out = [];
         foreach ((array) $posts as $p) {
-            $q = get_post_meta($p->ID, '_gps_ticket_quantity', true);
             $out[(int) $p->ID] = [
                 'event'   => (int) get_post_meta($p->ID, '_gps_event_id', true),
                 'title'   => html_entity_decode((string) $p->post_title, ENT_QUOTES, 'UTF-8'),
-                'qty'     => ('' === $q || false === $q) ? null : (int) $q,
+                'qty'     => Tickets::capacity($p->ID), // null = unlimited
                 'publish' => 'publish' === $p->post_status,
             ];
         }

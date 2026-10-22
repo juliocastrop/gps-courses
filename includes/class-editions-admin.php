@@ -746,8 +746,13 @@ class Editions_Admin {
                 return get_post_meta($t->ID, $key, true);
             };
             self::put($new_t, '_gps_event_id', $id);
-            foreach (['_gps_ticket_type', '_gps_ticket_price', '_gps_ticket_quantity', '_gps_ticket_features'] as $key) {
+            foreach (['_gps_ticket_type', '_gps_ticket_price', '_gps_ticket_features'] as $key) {
                 self::put($new_t, $key, $get($key));
+            }
+            // Seats: empty (unlimited) stays empty
+            $seats = Tickets::capacity($t->ID);
+            if (null !== $seats) {
+                self::put($new_t, '_gps_ticket_quantity', $seats);
             }
             self::put($new_t, '_gps_ticket_internal_label', self::relabel($get('_gps_ticket_internal_label'), $rename_from, $new_label));
             self::put($new_t, '_gps_ticket_start_date', self::shift_year($get('_gps_ticket_start_date')));
@@ -757,7 +762,7 @@ class Editions_Admin {
             // Same path as a ticket type saved without a product (Tickets::save_ticket_meta)
             $product_id = 0;
             if (function_exists('wc_get_product')) {
-                $product_id = (int) Tickets::create_woocommerce_product($new_t, $id, (string) $get('_gps_ticket_type'), (float) $get('_gps_ticket_price'), (int) $get('_gps_ticket_quantity'));
+                $product_id = (int) Tickets::create_woocommerce_product($new_t, $id, (string) $get('_gps_ticket_type'), (float) $get('_gps_ticket_price'), $seats);
             }
             self::put($new_t, '_gps_wc_product_id', $product_id);
             if ($product_id) {

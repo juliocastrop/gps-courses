@@ -185,7 +185,11 @@ class Tickets {
         $event_id       = (int) ($_POST['gps_event_id'] ?? 0);
         $type           = sanitize_text_field($_POST['gps_ticket_type'] ?? '');
         $price          = floatval($_POST['gps_ticket_price'] ?? 0);
-        $quantity       = (int) ($_POST['gps_ticket_quantity'] ?? 0);
+        // Seats: empty = unlimited (meta removed), 0 = sales stopped, N = N seats
+        // (a form that doesn't send the field leaves the stored limit alone)
+        $qty_sent       = array_key_exists('gps_ticket_quantity', $_POST);
+        $qty_raw        = $qty_sent ? trim((string) wp_unslash($_POST['gps_ticket_quantity'])) : '';
+        $quantity       = $qty_sent ? ('' === $qty_raw ? null : max(0, (int) $qty_raw)) : self::capacity($post_id);
         $start_date     = sanitize_text_field($_POST['gps_ticket_start_date'] ?? '');
         $end_date       = sanitize_text_field($_POST['gps_ticket_end_date'] ?? '');
         $product_id     = (int) ($_POST['gps_wc_product_id'] ?? 0);
@@ -196,7 +200,11 @@ class Tickets {
         update_post_meta($post_id, '_gps_event_id', $event_id);
         update_post_meta($post_id, '_gps_ticket_type', $type);
         update_post_meta($post_id, '_gps_ticket_price', $price);
-        update_post_meta($post_id, '_gps_ticket_quantity', $quantity);
+        if ($qty_sent && null === $quantity) {
+            delete_post_meta($post_id, '_gps_ticket_quantity');
+        } elseif ($qty_sent) {
+            update_post_meta($post_id, '_gps_ticket_quantity', $quantity);
+        }
         update_post_meta($post_id, '_gps_ticket_start_date', $start_date);
         update_post_meta($post_id, '_gps_ticket_end_date', $end_date);
         update_post_meta($post_id, '_gps_ticket_features', $features);
@@ -217,6 +225,8 @@ class Tickets {
 
     /**
      * Create WooCommerce product for ticket
+     *
+     * @param int|null $quantity Seats (Tickets::capacity()); null = unlimited
      */
     public static function create_woocommerce_product($ticket_id, $event_id, $type, $price, $quantity) {
         if (!function_exists('wc_get_product')) {
@@ -235,8 +245,8 @@ class Tickets {
         $product->set_regular_price($price);
         $product->set_price($price);
 
-        // Set stock
-        if ($quantity > 0) {
+        // Set stock (unlimited / null: WooCommerce does not count stock)
+        if (null !== $quantity && (int) $quantity > 0) {
             $product->set_manage_stock(true);
             $product->set_stock_quantity($quantity);
             $product->set_stock_status('instock');
@@ -489,9 +499,9 @@ class Tickets {
                 $manual_sold_out = get_post_meta($post_id, '_gps_manual_sold_out', true);
 
                 // Get the actual meta value to check if it's set or empty
-                $quantity_meta = get_post_meta($post_id, '_gps_ticket_quantity', true);
-                $is_unlimited = ($quantity_meta === '' || $quantity_meta === false);
-                $total_quantity = (int) $quantity_meta;
+                $capacity = self::capacity($post_id);
+                $is_unlimited = null === $capacity;
+                $total_quantity = (int) $capacity;
 
                 // Count sold tickets from COMPLETED orders only (HPOS compatible)
                 $sold = (int) $wpdb->get_var($wpdb->prepare(
@@ -571,17 +581,31 @@ class Tickets {
     }
 
     /**
+     * Seats of a ticket type, the one reader of _gps_ticket_quantity.
+     * Seats left empty (or never set) = unlimited; 0 = sales stopped; N = N seats.
+     * Do not read the meta with (int) get_post_meta(): that turns '' into 0.
+     *
+     * @return int|null null = unlimited
+     */
+    public static function capacity($ticket_id) {
+        $q = get_post_meta((int) $ticket_id, '_gps_ticket_quantity', true);
+        if (null === $q || false === $q || is_array($q) || '' === trim((string) $q)) {
+            return null;
+        }
+        return (int) $q;
+    }
+
+    /**
      * Get stock information for a ticket type
      * Returns array with total, sold, and available counts
      */
     public static function get_ticket_stock($ticket_id) {
         global $wpdb;
 
-        $total_meta = get_post_meta($ticket_id, '_gps_ticket_quantity', true);
-
         // Empty/not set = unlimited, "0" = sold out/disabled
-        $is_unlimited = ($total_meta === '' || $total_meta === false);
-        $total = (int) $total_meta;
+        $capacity = self::capacity($ticket_id);
+        $is_unlimited = null === $capacity;
+        $total = (int) $capacity;
 
         // Count sold tickets from COMPLETED orders only (HPOS compatible)
         $sold = $wpdb->get_var($wpdb->prepare(

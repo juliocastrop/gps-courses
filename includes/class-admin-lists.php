@@ -570,7 +570,7 @@ class Admin_Lists {
             case 'gps_sold':
                 $stock = Tickets::get_ticket_stock($post_id);
                 if (!$stock['unlimited'] && 0 === (int) $stock['total']) {
-                    echo '<span class="gps-muted">' . esc_html__('No seats set', 'gps-courses') . '</span>';
+                    echo '<span class="gps-muted">' . esc_html__('0 seats · sales stopped', 'gps-courses') . '</span>';
                     break;
                 }
                 $state = self::ticket_state($post_id);

@@ -358,12 +358,12 @@ class Reports {
                             $has_unlimited = false;
 
                             foreach ($event_tickets as $ticket) {
-                                $quantity_meta = get_post_meta($ticket->ID, '_gps_ticket_quantity', true);
-                                if ($quantity_meta === '' || $quantity_meta === false) {
+                                $capacity = Tickets::capacity($ticket->ID);
+                                if (null === $capacity) {
                                     $has_unlimited = true;
                                     break;
                                 }
-                                $total_capacity += (int) $quantity_meta;
+                                $total_capacity += $capacity;
                             }
 
                             // Store numeric value for calculations

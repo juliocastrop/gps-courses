@@ -2775,9 +2775,30 @@ class Woo {
             return;
         }
 
+        // Unlimited seats (Seats left empty): the product does not count stock,
+        // unless the ticket type is marked sold out by hand
+        if (null === Tickets::capacity($ticket_id)) {
+            if (Tickets::is_manually_sold_out($ticket_id)) {
+                $product->set_manage_stock(true);
+                $product->set_stock_quantity(0);
+                $product->set_stock_status('outofstock');
+            } else {
+                $product->set_manage_stock(false);
+                $product->set_stock_status('instock');
+            }
+            $product->save();
+            return;
+        }
+
         // Get total stock across ALL ticket variations for this event
         $event_stock = Tickets::get_event_total_stock($event_id);
         $total_available = $event_stock['total_available'];
+        if ($event_stock['unlimited']) {
+            // Another ticket type of this course has no seat limit: this one
+            // still holds its own limit at checkout
+            $own = Tickets::get_ticket_stock($ticket_id);
+            $total_available = (int) $own['available'];
+        }
 
         error_log('GPS Courses: Syncing stock for product #' . $product_id . ' (event #' . $event_id . ')');
         error_log('GPS Courses: Total available across all ticket types: ' . $total_available);

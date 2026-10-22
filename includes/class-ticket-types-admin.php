@@ -212,7 +212,7 @@ class Ticket_Types_Admin {
                 'soldOut'      => __('Sold out', 'gps-courses'),
                 /* translators: 1: seats, 2: seats left */
                 'ofSeats'      => __('of %1$d · %2$d left', 'gps-courses'),
-                'noSeats'      => __('of — · set the seats', 'gps-courses'),
+                'noSeats'      => __('sold · no limit', 'gps-courses'),
                 'linkOnSave'   => __('Linked when you save', 'gps-courses'),
                 'newProduct'   => __('A new product will be created', 'gps-courses'),
                 'newProductHelp' => __('Created when you save, with this name, price and stock.', 'gps-courses'),
@@ -240,7 +240,7 @@ class Ticket_Types_Admin {
         $event_id   = (int) get_post_meta($id, '_gps_event_id', true);
         $type       = (string) get_post_meta($id, '_gps_ticket_type', true);
         $price      = get_post_meta($id, '_gps_ticket_price', true);
-        $qty_meta   = get_post_meta($id, '_gps_ticket_quantity', true);
+        $capacity   = Tickets::capacity($id); // null = unlimited
         $start_date = (string) get_post_meta($id, '_gps_ticket_start_date', true);
         $end_date   = (string) get_post_meta($id, '_gps_ticket_end_date', true);
         $product_id = (int) get_post_meta($id, '_gps_wc_product_id', true);
@@ -253,8 +253,8 @@ class Ticket_Types_Admin {
         $state   = self::state($post);
         $stock   = $is_new ? ['total' => 0, 'sold' => 0, 'available' => 0, 'unlimited' => false] : Tickets::get_ticket_stock($id);
         $sold    = (int) $stock['sold'];
-        $no_limit = '' === $qty_meta || false === $qty_meta;
-        $seats   = $no_limit ? '' : (int) $qty_meta;
+        $no_limit = null === $capacity;
+        $seats   = $no_limit ? '' : (int) $capacity;
         $title   = '' !== $post->post_title ? $post->post_title : '';
         $lines   = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $features))));
 
@@ -342,15 +342,15 @@ class Ticket_Types_Admin {
                                 </span>
                             </div>
                             <div class="gps-set-field">
-                                <label for="gps_ticket_quantity"><?php esc_html_e('Seats', 'gps-courses'); ?> <span class="gps-tt-req" aria-hidden="true">*</span></label>
-                                <input type="number" name="gps_ticket_quantity" id="gps_ticket_quantity" value="<?php echo esc_attr($seats); ?>" min="0" step="1" required placeholder="<?php esc_attr_e('e.g. 40', 'gps-courses'); ?>" aria-describedby="gps-tt-seats-help">
+                                <label for="gps_ticket_quantity"><?php esc_html_e('Seats', 'gps-courses'); ?></label>
+                                <input type="number" name="gps_ticket_quantity" id="gps_ticket_quantity" value="<?php echo esc_attr($seats); ?>" min="0" step="1" placeholder="<?php esc_attr_e('Unlimited', 'gps-courses'); ?>" aria-describedby="gps-tt-seats-help">
                             </div>
                             <div class="gps-tt-sold" data-gps-sold>
                                 <span class="gps-tt-sold__label"><?php esc_html_e('Sold', 'gps-courses'); ?></span>
                                 <span class="gps-tt-sold__value"><?php echo (int) $sold; ?>
                                     <span class="gps-tt-sold__of" data-gps-sold-of><?php
                                     if ('' === $seats) {
-                                        esc_html_e('of — · set the seats', 'gps-courses');
+                                        esc_html_e('sold · no limit', 'gps-courses');
                                     } else {
                                         /* translators: 1: seats, 2: seats left */
                                         echo esc_html(sprintf(__('of %1$d · %2$d left', 'gps-courses'), $seats, max(0, $seats - $sold)));
@@ -360,10 +360,7 @@ class Ticket_Types_Admin {
                                 <span class="gps-tt-bar" aria-hidden="true"><span class="gps-tt-bar__fill" data-gps-sold-bar style="width:<?php echo (int) ($seats ? min(100, round($sold * 100 / $seats)) : 0); ?>%"></span></span>
                             </div>
                         </div>
-                        <p class="gps-set-help" id="gps-tt-seats-help"><?php esc_html_e('How many seats this ticket type sells; 0 stops sales. Sold counts completed orders. Stock stays in sync with the WooCommerce product.', 'gps-courses'); ?></p>
-                        <?php if ($no_limit && !$is_new) : ?>
-                            <p class="gps-tt-note"><?php esc_html_e('This ticket type has no seat limit yet. Enter the number of seats: saving stores it as the limit.', 'gps-courses'); ?></p>
-                        <?php endif; ?>
+                        <p class="gps-set-help" id="gps-tt-seats-help"><?php esc_html_e('Leave empty for no limit. 0 stops sales.', 'gps-courses'); ?></p>
                     </section>
 
                     <section class="gps-set-card gps-tt-card" aria-labelledby="gps-tt-window">
