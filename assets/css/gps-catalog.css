@@ -298,7 +298,7 @@
 }
 
 @media (max-width: 600px) {
-    #gps-catalog .gps-catalog__hero { padding-block: 36px 32px; }
+    #gps-catalog .gps-catalog__hero { padding-block: calc(36px + var(--gps-header-h, 100px)) 32px; }
     #gps-catalog .gps-catalog__grid { grid-template-columns: 1fr; }
 }
 

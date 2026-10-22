@@ -149,7 +149,8 @@
     color: var(--gps-navy);
 }
 
-#gps-catalog .gps-legal__text { font-size: 15.5px; line-height: 1.75; }
+#gps-catalog .gps-legal__card { min-width: 0; }
+#gps-catalog .gps-legal__text { font-size: 15.5px; line-height: 1.75; overflow-wrap: anywhere; }
 #gps-catalog .gps-legal__text p { margin: 0 0 10px; }
 #gps-catalog .gps-legal__text p:last-child { margin-bottom: 0; }
 #gps-catalog .gps-legal__text ul,

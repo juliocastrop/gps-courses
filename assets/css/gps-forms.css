@@ -689,3 +689,6 @@
 body:not(.home):not(:has(.gps-cp-hero, .gps-catalog__hero)) [data-elementor-type="header"] > .e-con {
     background-color: #12264a !important;
 }
+
+/* Footer: long email addresses wrap instead of widening the page (tablet widths) */
+[data-elementor-type="footer"] .elementor-icon-list-text { overflow-wrap: anywhere; min-width: 0; }
