@@ -846,6 +846,64 @@ body.gps-account-v2 .elementor-widget-woocommerce-my-account.elementor-widget .e
     outline-offset: 2px;
 }
 
+/* Topics (a fieldset inside the "Your practice" fieldset) and email consent */
+.woocommerce-EditAccountForm .gps-profile .gps-profile__topics {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.woocommerce-EditAccountForm .gps-profile .gps-profile__topics legend {
+    margin: 6px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--gps-ink);
+}
+
+.woocommerce-EditAccountForm .gps-profile__emails {
+    margin: 22px 0 0;
+    padding: 18px 0 0;
+    border-top: 1px solid var(--gps-line);
+}
+
+.woocommerce-EditAccountForm .gps-profile__h {
+    margin: 0 0 8px;
+    font-family: var(--gps-font);
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--gps-navy);
+}
+
+.woocommerce-EditAccountForm .gps-profile__consent {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    min-height: 44px;
+    padding: 8px 0;
+    font-family: var(--gps-font);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--gps-ink);
+    cursor: pointer;
+}
+
+.woocommerce-EditAccountForm .gps-profile__consent input {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    accent-color: var(--gps-navy);
+}
+
+.woocommerce-EditAccountForm .gps-profile__hint {
+    display: block;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--gps-muted);
+}
+
 /* ===================================================================
  * Smaller screens
  * =================================================================== */

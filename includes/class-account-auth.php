@@ -165,31 +165,29 @@ class Account_Auth {
         return $id ? add_query_arg('_fields', 'title,content', rest_url('wp/v2/pages/' . $id)) : '';
     }
 
-    /** Same options as the old Fluent Forms registration (#6). */
+    /**
+     * Roles for the forms: [role id => name], from Settings › Topics and roles
+     * (Audience_Topics). Seeded from the old Fluent Forms registration (#6).
+     */
     public static function roles() {
-        return apply_filters('gps_account_auth_roles', [
-            'Surgical and Restorative Dentist',
-            'Surgical Dentist',
-            'Restorative Dentist',
-            'Dental Assistant',
-            'Dental Technician',
-            'Office Manager',
-        ]);
+        return apply_filters('gps_account_auth_roles', Audience_Topics::role_names());
     }
 
+    /** Topics for the registration form: [topic id => name] (Audience_Topics). */
     public static function interests() {
-        return apply_filters('gps_account_auth_interests', [
-            'Complex Treatment Planning',
-            'Literature Review',
-            'Site development and Site preservation',
-            'Implant placement',
-            'Guided surgery',
-            'Digital workflows',
-            'Full Arch zirconia prosthesis design',
-            'All-on-X digital protocols',
-            'Implant restorations in the esthetic zone',
-            'Other',
-        ]);
+        return apply_filters('gps_account_auth_interests', Audience_Topics::names('register'));
+    }
+
+    /** Posted topics (IDs, or labels from an old form) → topic IDs offered in the form. */
+    public static function posted_topics($field) {
+        $raw = isset($_POST[$field]) && is_array($_POST[$field]) ? wp_unslash($_POST[$field]) : [];
+        return Audience_Topics::topic_ids_from($raw, array_keys(self::interests()));
+    }
+
+    /** Posted role (ID or label) → active role ID, or ''. */
+    public static function posted_role($field) {
+        $role = isset($_POST[$field]) && is_scalar($_POST[$field]) ? Audience_Topics::role_id_from(wp_unslash($_POST[$field])) : '';
+        return isset(self::roles()[$role]) ? $role : '';
     }
 
     /** Value of a posted field, unslashed and sanitized, for re-filling the form. */
@@ -233,13 +231,10 @@ class Account_Auth {
         } elseif (!self::phone_ok($phone)) {
             $errors->add('gps_phone', __('Please enter a valid mobile phone number.', 'gps-courses'));
         }
-        if (!in_array(self::posted('gps_profession'), self::roles(), true)) {
+        if ('' === self::posted_role('gps_profession')) {
             $errors->add('gps_profession', __('Please choose your role.', 'gps-courses'));
         }
-        $picked = (isset($_POST['gps_interests']) && is_array($_POST['gps_interests']))
-            ? array_intersect(self::interests(), array_map('sanitize_text_field', wp_unslash($_POST['gps_interests'])))
-            : [];
-        if (!$picked) {
+        if (!self::posted_topics('gps_interests')) {
             $errors->add('gps_interests', __('Please pick at least one topic you are interested in.', 'gps-courses'));
         }
         return $errors;
@@ -283,14 +278,14 @@ class Account_Auth {
 
         $first = self::posted('gps_first_name');
         $last  = self::posted('gps_last_name');
-        $phone = self::posted('gps_phone');
-        $role  = self::posted('gps_profession');
-        $role  = in_array($role, self::roles(), true) ? $role : '';
-
+        $phone     = self::posted('gps_phone');
+        $role_id   = self::posted_role('gps_profession');
+        $topic_ids = self::posted_topics('gps_interests');
+        // Labels for FluentCRM custom fields and gps_account_registered listeners
+        $role      = '' !== $role_id ? Audience_Topics::role_name($role_id) : '';
         $interests = [];
-        if (!empty($_POST['gps_interests']) && is_array($_POST['gps_interests'])) {
-            $allowed   = self::interests();
-            $interests = array_values(array_intersect($allowed, array_map('sanitize_text_field', wp_unslash($_POST['gps_interests']))));
+        foreach ($topic_ids as $tid) {
+            $interests[] = Audience_Topics::topic_name($tid);
         }
         $marketing = !empty($_POST['gps_marketing']);
 
@@ -306,12 +301,6 @@ class Account_Auth {
         }
         $customer->save();
 
-        if ($role !== '') {
-            update_user_meta($customer_id, 'gps_profession', $role);
-        }
-        if ($interests) {
-            update_user_meta($customer_id, 'gps_interests', $interests);
-        }
         update_user_meta($customer_id, 'gps_marketing_consent', $marketing ? current_time('mysql') : '');
         update_user_meta($customer_id, 'gps_terms_accepted', current_time('mysql'));
 
@@ -319,12 +308,23 @@ class Account_Auth {
             self::subscribe_to_crm($customer_id, $first, $last, $phone, $role, $interests);
         }
 
+        // Topic / role IDs (+ the label meta), FluentCRM tags, gps_audience_contact_changed
+        Audience_Topics::save_user_profile(
+            $customer_id,
+            $topic_ids ?: null,
+            '' !== $role_id ? $role_id : null,
+            $marketing ? true : null,
+            'registration'
+        );
+
         do_action('gps_account_registered', $customer_id, [
             'first_name' => $first,
             'last_name'  => $last,
             'phone'      => $phone,
             'profession' => $role,
             'interests'  => $interests,
+            'role_id'    => $role_id,
+            'topic_ids'  => $topic_ids,
             'marketing'  => $marketing,
         ]);
     }

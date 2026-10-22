@@ -181,7 +181,7 @@ $next  = $gps['next'];
 
     <?php if ($gps['recommended']) :
         $has_match = (bool) array_filter(wp_list_pluck($gps['recommended'], 'match'));
-        $picked = (array) get_user_meta(get_current_user_id(), 'gps_interests', true); ?>
+        $picked = \GPSC\Audience_Topics::user_topic_names(get_current_user_id()); ?>
         <section class="gps-panel" aria-labelledby="gps-rec-h">
             <div class="gps-panel__h">
                 <h3 id="gps-rec-h"><?php echo $has_match ? esc_html__('Recommended for you', 'gps-courses') : esc_html__('Upcoming courses', 'gps-courses'); ?></h3>

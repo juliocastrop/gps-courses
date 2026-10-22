@@ -274,6 +274,58 @@ class Activator {
             KEY is_bot (is_bot)
         ) $charset;";
 
+        // Audience: topic sign-ups (status pending | active | unsubscribed; '*' + unsubscribed = no more
+        // announcements; pending = guest waiting for the confirmation link), announcements and their recipients
+        $topic_signups = "CREATE TABLE {$wpdb->prefix}gps_topic_signups (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            topic_id VARCHAR(64) NOT NULL,
+            email VARCHAR(191) NOT NULL,
+            user_id BIGINT(20) UNSIGNED DEFAULT 0,
+            first_name VARCHAR(100) DEFAULT '',
+            role_id VARCHAR(64) DEFAULT '',
+            marketing TINYINT(1) NOT NULL DEFAULT 0,
+            status VARCHAR(20) NOT NULL DEFAULT 'active',
+            token VARCHAR(64) DEFAULT '',
+            pending_marketing TINYINT(1) NOT NULL DEFAULT 0,
+            requested_at DATETIME DEFAULT NULL,
+            created_at DATETIME DEFAULT NULL,
+            unsubscribed_at DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY topic_email (topic_id, email),
+            KEY email (email),
+            KEY status (status)
+        ) $charset;";
+
+        $announcements = "CREATE TABLE {$wpdb->prefix}gps_announcements (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            event_id BIGINT(20) UNSIGNED NOT NULL,
+            subject VARCHAR(255) DEFAULT '',
+            created_by BIGINT(20) UNSIGNED DEFAULT 0,
+            created_at DATETIME DEFAULT NULL,
+            recipients INT(11) UNSIGNED DEFAULT 0,
+            sent INT(11) UNSIGNED DEFAULT 0,
+            status VARCHAR(20) NOT NULL DEFAULT 'queued',
+            PRIMARY KEY  (id),
+            KEY event_id (event_id),
+            KEY status (status)
+        ) $charset;";
+
+        $announcement_recipients = "CREATE TABLE {$wpdb->prefix}gps_announcement_recipients (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            announcement_id BIGINT(20) UNSIGNED NOT NULL,
+            email VARCHAR(191) NOT NULL,
+            name VARCHAR(191) DEFAULT '',
+            user_id BIGINT(20) UNSIGNED DEFAULT 0,
+            topic_id VARCHAR(64) DEFAULT '',
+            reason VARCHAR(20) DEFAULT '',
+            status VARCHAR(20) NOT NULL DEFAULT 'queued',
+            sent_at DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            KEY announcement_status (announcement_id, status),
+            KEY email (email),
+            KEY topic_id (topic_id)
+        ) $charset;";
+
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
 
         // Create all tables silently
@@ -290,6 +342,9 @@ class Activator {
         dbDelta($session_tickets);
         dbDelta($qr_codes);
         dbDelta($qr_scans);
+        dbDelta($topic_signups);
+        dbDelta($announcements);
+        dbDelta($announcement_recipients);
 
         // Permalinks: only when WordPress has its rewrite object. A table repair can
         // run at plugins_loaded (version check), before $wp_rewrite exists: registering
@@ -348,6 +403,9 @@ class Activator {
             // Ensure promotional QR tables exist
             self::migrate_qr_tables();
 
+            // Audience: topic sign-ups and announcements (1.0.15)
+            self::migrate_audience_tables();
+
             // CE credits with decimals; several seminar/session certificates per user
             self::migrate_ledger_decimal_credits();
             self::migrate_certificates_nullable_ticket();
@@ -386,6 +444,37 @@ class Activator {
             }
             $wpdb->query("UPDATE $table SET ticket_id = NULL WHERE ticket_id = 0");
             error_log('GPS Courses: gps_certificates.ticket_id is now nullable');
+        }
+    }
+
+    /**
+     * Ensure the audience tables (topic sign-ups, announcements, recipients)
+     * exist on existing installs. activate() runs dbDelta for every table,
+     * which only adds what is missing.
+     */
+    public static function migrate_audience_tables() {
+        global $wpdb;
+        foreach (['gps_topic_signups', 'gps_announcements', 'gps_announcement_recipients'] as $name) {
+            $table = $wpdb->prefix . $name;
+            if ($wpdb->get_var("SHOW TABLES LIKE '$table'") !== $table) {
+                error_log('GPS Courses: Creating audience tables...');
+                self::activate();
+                return;
+            }
+        }
+        // Required columns (tables created by an early build of 1.0.15): dbDelta adds what is missing
+        $required = [
+            'gps_topic_signups'           => ['pending_marketing', 'requested_at', 'token'],
+            'gps_announcement_recipients' => ['name', 'reason', 'sent_at'],
+        ];
+        foreach ($required as $name => $columns) {
+            $table = $wpdb->prefix . $name;
+            $have  = array_map('strtolower', (array) $wpdb->get_col("SHOW COLUMNS FROM $table"));
+            if (array_diff($columns, $have)) {
+                error_log('GPS Courses: Adding missing audience columns...');
+                self::activate();
+                return;
+            }
         }
     }
 

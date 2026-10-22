@@ -419,6 +419,19 @@ Detail table at the bottom: every QR with title, type, short code, total scans, 
 
 ---
 
+## Audience by topic (v1.0.15)
+
+One managed list of **topics** and **roles** (`Audience_Topics`, options `gps_audience_topics` / `gps_audience_roles`, seeded from the original 10 profile interests and 6 roles) feeds the registration form, Account details, the topic-page sign-up, the account dashboard's course ranking and the Audience report. Edited in **Settings › Topics and roles** (order, rename, topic page, course tags/words, show-in, FluentCRM tag, GoHighLevel tag, merge, archive).
+
+- **Per person:** user meta `gps_topics` (topic IDs) and `gps_role` (role ID); legacy label meta `gps_interests` / `gps_profession` is still written. One-time migration (`gps_audience_migrated`) maps old labels to IDs. Marketing consent: `gps_marketing_consent` (date or ''), editable in Account details.
+- **Course topics:** hand-set `_gps_audience_topics` meta, else automatic from course tags, title/tagline words and the "monthly seminars" flag.
+- **Topic sign-up** (`Audience_Signup`, table `wp_gps_topic_signups`): guests get a double opt-in email (`topic_signup_confirm`, link valid 7 days); logged-in users are one click. Signed one-click unsubscribe (`admin-post.php?action=gps_unsubscribe`, RFC 8058).
+- **Reports › Audience** (`Audience_Report`): people keyed by email from accounts, purchases, interest lists/waitlists, topic sign-ups and GIA chats; "Can email" = marketing consent or an active sign-up for that topic, minus suppressions/unsubscribes. Cache option `gps_audience_cache` (chunked, autoload no). Export dataset `audience`.
+- **Announce** (`Audience_Announce`, course editor tab "Interested people"): email new dates to the course's interest list plus consented people on its topics; leaves out registered, past attendees, emailed in 30 days, already auto-notified for these dates, optionally non-dentists. Test send, confirm with final count, queued 40 per batch (Action Scheduler/WP-Cron). Tables `wp_gps_announcements`, `wp_gps_announcement_recipients`. Email `course_announcement`.
+- **CRM:** FluentCRM tags are applied only to consented contacts (FluentCRM sends nothing today). GoHighLevel tags are stored per topic/role; `do_action('gps_audience_contact_changed', $email, $payload)` is the hook for the future GHL sync.
+
+---
+
 ## Settings & Options
 
 Registered in [class-settings.php](includes/class-settings.php).
@@ -589,7 +602,10 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.5 (current)
+### 1.0.15 (current)
+- **Audience by topic** — managed topics and roles, topic-page sign-up with double opt-in, Reports › Audience, Announce to interested people, editable marketing consent, FluentCRM/GHL tags per topic and role. See [Audience by topic](#audience-by-topic-v1015).
+
+### 1.0.5
 - **Promotional QR codes** — generate downloadable SVG/PNG QR codes per event/seminar, served from a redirect URL (`/qr/{code}`) so printed QRs survive slug changes.
 - New tables `wp_gps_qr_codes` (one per post) and `wp_gps_qr_scans` (per-scan log with hashed IP, device, geo, referrer).
 - New modules: `QR_Tracker` (Phase 1: data + redirect), `QR_Promotional` (Phase 2: metabox UI + downloads), `QR_Dashboard` (Phase 3: KPIs + Chart.js analytics).

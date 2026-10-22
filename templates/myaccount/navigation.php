@@ -6,10 +6,11 @@
 defined('ABSPATH') || exit;
 
 use GPSC\Account_Dashboard;
+use GPSC\Audience_Topics;
 
 $gps_user   = wp_get_current_user();
 $gps_name   = trim($gps_user->first_name . ' ' . $gps_user->last_name) ?: $gps_user->display_name;
-$gps_role   = (string) get_user_meta($gps_user->ID, 'gps_profession', true);
+$gps_role   = Audience_Topics::user_role_name($gps_user->ID);
 $gps_words  = preg_split('/\s+/', trim($gps_name));
 $gps_initials = strtoupper(substr($gps_words[0] ?? '', 0, 1) . substr(count($gps_words) > 1 ? end($gps_words) : '', 0, 1));
 $gps_groups = Account_Dashboard::grouped_menu();

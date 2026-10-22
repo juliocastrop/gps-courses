@@ -36,7 +36,8 @@ class Report_Exports {
 
     /**
      * @return array<string,array{label:string,desc:string,scope:string,date:string,inactive:string,test:bool,columns:array}>
-     *   scope: course | seminar | any | qr; inactive: label of the toggle ('' = none);
+     *   scope: course | seminar | any | qr | none; date: label of the date filter ('' = none);
+     *   inactive: label of the toggle ('' = none);
      *   columns: key => [label, type (string|phone|int|money|decimal|date|datetime|bool), default on]
      */
     public static function datasets() {
@@ -205,6 +206,15 @@ class Report_Exports {
                     'expires_at'  => [__('Expires', 'gps-courses'), 'datetime', false],
                 ],
             ],
+            'audience' => [
+                'label'    => __('Audience (people by topic)', 'gps-courses'),
+                'desc'     => __('One row per person (email): role, topics with their sources, consent and the CRM tags of their topics and role. Test accounts excluded.', 'gps-courses'),
+                'scope'    => 'none',
+                'date'     => '',
+                'inactive' => '',
+                'test'     => false,
+                'columns'  => class_exists(__NAMESPACE__ . '\\Audience_Report') ? Audience_Report::export_columns() : [],
+            ],
             'qr' => [
                 'label'    => __('QR scans', 'gps-courses'),
                 'desc'     => __('Every promotional QR scan: when, which code, device and place.', 'gps-courses'),
@@ -265,6 +275,8 @@ class Report_Exports {
             'inactive' => !empty($src['inactive']) && '' !== $sets[$ds]['inactive'],
             'test'     => !empty($src['test']) && $sets[$ds]['test'],
             'cols'     => $cols,
+            // Audience dataset: topic / role / source / can email / hide bought / search (aud_*)
+            'aud'      => 'audience' === $ds && class_exists(__NAMESPACE__ . '\\Audience_Report') ? Audience_Report::filters_from($src) : [],
         ];
     }
 
@@ -777,6 +789,10 @@ class Report_Exports {
         return $out;
     }
 
+    protected static function rows_audience(array $f) {
+        return class_exists(__NAMESPACE__ . '\\Audience_Report') ? Audience_Report::export_rows($f['aud']) : [];
+    }
+
     protected static function rows_qr(array $f) {
         global $wpdb;
         $args = [];
@@ -1255,6 +1271,12 @@ class Report_Exports {
                     <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">
                     <input type="hidden" name="dataset" value="<?php echo esc_attr($f['dataset']); ?>">
                     <?php wp_nonce_field(self::NONCE); ?>
+                    <?php if ('audience' === $f['dataset'] && class_exists(__NAMESPACE__ . '\\Audience_Report')): ?>
+                    <div class="gps-rd-fields">
+                        <?php Audience_Report::filter_fields($f['aud']); ?>
+                    </div>
+                    <?php endif; ?>
+                    <?php if ('none' !== $ds['scope']): ?>
                     <div class="gps-rd-fields">
                         <label><?php echo esc_html('qr' === $ds['scope'] ? __('QR page', 'gps-courses') : ('seminar' === $ds['scope'] ? __('Seminar', 'gps-courses') : __('Course', 'gps-courses'))); ?>
                             <select name="scope"><?php echo self::scope_options($ds['scope'], $f['scope']); // escaped in scope_options() ?></select>
@@ -1268,6 +1290,7 @@ class Report_Exports {
                             <input type="date" name="to" value="<?php echo esc_attr($f['to']); ?>">
                         </label>
                     </div>
+                    <?php endif; ?>
                     <div class="gps-rd-fields">
                         <?php if ('' !== $ds['inactive']): ?>
                             <label class="gps-rd-check"><input type="checkbox" name="inactive" value="1" <?php checked($f['inactive']); ?>> <?php echo esc_html($ds['inactive']); ?></label>

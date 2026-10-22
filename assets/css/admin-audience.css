@@ -1,0 +1,141 @@
+/* GPS Courses › Audience: Settings › Topics and roles (#gps-settings),
+ * Reports › Audience (#gps-rd) and the course editor's "Interested people"
+ * tab (.gps-ann). Builds on admin-settings.css / admin-reports-dashboard.css
+ * and uses their tokens. */
+
+/* ===================================================================
+ * Settings › Topics and roles
+ * =================================================================== */
+
+#gps-settings .gps-aud-notice { margin: 0; border-radius: 8px; }
+#gps-settings .gps-aud-head { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
+#gps-settings .gps-aud-head > div { display: flex; flex-direction: column; gap: 4px; flex: 1 1 360px; }
+
+#gps-settings .gps-aud-table { min-width: 760px; }
+#gps-settings .gps-aud-table td { vertical-align: top; }
+#gps-settings .gps-aud-table tr.is-archived td { opacity: .62; }
+#gps-settings .gps-aud-table tr.is-dragging { background: var(--st-line-soft); }
+#gps-settings .gps-aud-table tr.is-moved td:first-child { box-shadow: inset 3px 0 0 var(--st-blue); }
+#gps-settings .gps-aud-col-order { width: 92px; white-space: nowrap; }
+#gps-settings .gps-aud-handle {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 32px;
+    color: var(--st-muted); cursor: grab; vertical-align: middle;
+}
+#gps-settings .gps-aud-move {
+    display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 32px; margin: 0 1px;
+    padding: 0; border: 1px solid var(--st-line); border-radius: 6px; background: #fff; color: var(--st-navy);
+    font-size: 14px; line-height: 1; cursor: pointer; vertical-align: middle;
+}
+#gps-settings .gps-aud-move:hover { background: var(--st-line-soft); }
+#gps-settings .gps-aud-match { display: block; color: var(--st-text-2); }
+#gps-settings .gps-aud-tags { white-space: nowrap; }
+#gps-settings .gps-aud-tags > span { display: block; margin: 0 0 3px; }
+#gps-settings .gps-aud-tagsrc {
+    display: inline-block; min-width: 68px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--st-muted);
+}
+#gps-settings .gps-aud-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--st-navy); }
+#gps-settings .gps-aud-orderbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 14px 0 0; }
+
+#gps-settings .gps-aud-check {
+    display: flex; gap: 8px; align-items: flex-start; min-height: 32px; margin: 0; font-size: 14px; color: var(--st-text);
+    cursor: pointer;
+}
+#gps-settings .gps-aud-check input { margin: 2px 0 0; }
+#gps-settings .gps-aud-showin { display: flex; flex-wrap: wrap; gap: 4px 22px; border: 0; padding: 0; margin: 0; }
+#gps-settings .gps-aud-showin legend { width: 100%; margin-bottom: 6px; }
+
+#gps-settings .gps-aud-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#gps-settings .gps-aud-foot__main { display: inline-flex; align-items: center; gap: 16px; margin-left: auto; }
+#gps-settings .gps-aud-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+#gps-settings .gps-aud-merge { position: relative; }
+#gps-settings .gps-aud-merge > summary { list-style: none; cursor: pointer; }
+#gps-settings .gps-aud-merge > summary::-webkit-details-marker { display: none; }
+#gps-settings .gps-aud-merge__panel {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; padding: 12px;
+    border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-line-soft);
+}
+#gps-settings .gps-aud-merge__panel label { font-weight: 600; color: var(--st-navy); }
+
+/* ===================================================================
+ * Reports › Audience
+ * =================================================================== */
+
+#gps-rd .gps-aud-how { margin: 14px 0 0; color: var(--rd-text-2); }
+#gps-rd .gps-aud-how summary { cursor: pointer; font-weight: 600; color: var(--rd-blue); min-height: 32px; display: inline-flex; align-items: center; }
+#gps-rd .gps-aud-how ul { margin: 8px 0 0 18px; padding: 0; list-style: disc; }
+#gps-rd .gps-aud-how li { margin: 0 0 6px; line-height: 1.5; }
+#gps-rd .gps-aud-row > .gps-aud-roles { flex: 1 1 260px; }
+#gps-rd .gps-aud-row > .gps-aud-matrix { flex: 3 1 520px; min-width: 0; }
+#gps-rd .gps-aud-matrix .gps-rd-table th[scope="row"] { text-align: left; font-weight: 600; color: var(--rd-navy); }
+#gps-rd .gps-aud-matrix .gps-rd-muted { margin: 4px 0 10px; }
+#gps-rd .gps-aud-rolelist { margin: 12px 0 0; padding: 0; list-style: none; }
+#gps-rd .gps-aud-rolelist li {
+    display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--rd-line-soft);
+}
+#gps-rd .gps-aud-rolelist li:first-child { border-top: 0; }
+#gps-rd .gps-aud-rolelist strong { font-variant-numeric: tabular-nums; color: var(--rd-navy); }
+#gps-rd .gps-aud-filters { margin: 10px 0 14px; align-items: flex-end; }
+#gps-rd .gps-aud-filters label { display: inline-flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--rd-text-2); }
+#gps-rd .gps-aud-filters label.gps-rd-check { flex-direction: row; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; }
+#gps-rd .gps-aud-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#gps-rd .gps-aud-pager { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; }
+
+/* ===================================================================
+ * Course editor › "Interested people"
+ * =================================================================== */
+
+.gps-ann { max-width: 860px; color: #17213a; }
+.gps-ann__box {
+    margin: 0 0 18px; padding: 18px 20px; background: #fff; border: 1px solid #e3e7ee; border-radius: 12px;
+}
+.gps-ann__box h3 { margin: 0 0 10px; font-size: 16px; color: #13254d; }
+.gps-ann__current { margin: 0 0 8px; }
+.gps-ann__mode { color: #5b6880; }
+.gps-ann__change > summary { cursor: pointer; color: #0B52AC; font-weight: 600; min-height: 32px; display: inline-flex; align-items: center; }
+.gps-ann__change fieldset { margin: 10px 0; padding: 0; border: 0; }
+.gps-ann__radio { display: block; margin: 0 0 6px; }
+.gps-ann__topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; }
+.gps-ann__topics legend { font-weight: 600; margin-bottom: 6px; }
+.gps-ann__topics label { display: flex; gap: 6px; align-items: flex-start; }
+.gps-ann__topics[disabled] label, .gps-ann__topics.is-off label { color: #5b6880; }
+.gps-ann__auto {
+    display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: #e7f4ed; color: #145c3a;
+    font-size: 11px; font-weight: 700; line-height: 18px;
+}
+.gps-ann__warn { padding: 10px 12px; border-radius: 8px; background: #fdf2d6; color: #7a5200; }
+.gps-ann__kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+.gps-ann__kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid #e3e7ee; border-radius: 10px; background: #f8f9fb; }
+.gps-ann__kpi span { font-size: 12px; font-weight: 600; color: #3b4a63; }
+.gps-ann__kpi strong { font-size: 24px; line-height: 1.2; color: #13254d; font-variant-numeric: tabular-nums; }
+.gps-ann__kpi small { font-size: 12px; color: #5b6880; }
+.gps-ann__kpi.is-final { background: #13254d; border-color: #13254d; }
+.gps-ann__kpi.is-final span, .gps-ann__kpi.is-final small { color: #c9d3e6; }
+.gps-ann__kpi.is-final strong { color: #fff; }
+.gps-ann__leave { margin: 0 0 16px; padding: 0; border: 0; }
+.gps-ann__leave legend { font-weight: 700; color: #13254d; margin-bottom: 6px; }
+.gps-ann__leave label { display: block; margin: 0 0 6px; }
+.gps-ann__ex { color: #5b6880; }
+.gps-ann__preview {
+    display: flex; flex-direction: column; gap: 4px; margin: 0 0 16px; padding: 12px 14px;
+    border-left: 4px solid #DDC89D; border-radius: 0 8px 8px 0; background: #f8f9fb;
+}
+.gps-ann__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a6d38; }
+.gps-ann__preview strong { color: #13254d; }
+.gps-ann__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.gps-ann__buttons { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.gps-ann__confirm {
+    margin: 12px 0 0; padding: 14px; border: 1px solid #13254d; border-radius: 10px; background: #f1f3f7;
+}
+.gps-ann__confirm p { margin: 0 0 10px; font-weight: 600; }
+.gps-ann__status { min-height: 1.5em; margin: 10px 0 0; }
+.gps-ann__status.is-ok { color: #145c3a; }
+.gps-ann__status.is-error { color: #9c2a23; }
+.gps-ann__people { margin: 12px 0; max-height: 420px; overflow: auto; border: 1px solid #e3e7ee; border-radius: 8px; }
+.gps-ann__people table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gps-ann__people th, .gps-ann__people td { padding: 7px 10px; text-align: left; border-top: 1px solid #eef1f6; }
+.gps-ann__people th { position: sticky; top: 0; background: #f8f9fb; border-top: 0; }
+.gps-ann__history { margin: 0; padding: 0; list-style: none; }
+.gps-ann__history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-top: 1px solid #eef1f6; }
+.gps-ann__history li:first-child { border-top: 0; }
+.gps-ann__history small { color: #5b6880; }

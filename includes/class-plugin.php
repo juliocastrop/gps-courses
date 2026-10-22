@@ -70,6 +70,12 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-contact-page.php';
         require_once GPSC_PATH . 'includes/class-about-page.php';
         require_once GPSC_PATH . 'includes/class-topic-pages.php';
+        // Audience: topics & roles, topic sign-ups, Reports › Audience, course announcements
+        require_once GPSC_PATH . 'includes/class-audience-topics.php';
+        require_once GPSC_PATH . 'includes/class-audience-signup.php';
+        require_once GPSC_PATH . 'includes/class-audience-report.php';
+        require_once GPSC_PATH . 'includes/class-audience-announce.php';
+        require_once GPSC_PATH . 'includes/class-audience-admin.php';
         require_once GPSC_PATH . 'includes/class-page-faqs.php';
         require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-legal-page.php';
@@ -158,6 +164,12 @@ class Plugin {
         Contact_Page::init();
         About_Page::init(); // About page + faculty profiles (/team/<name>/)
         Topic_Pages::init(); // Explore by topic: evergreen topic pages built from the course data
+        // Audience: one topic/role list for the forms, sign-ups, reports and announcements
+        Audience_Topics::init();
+        Audience_Report::init(); // cron rebuild of the cached people list
+        Audience_Signup::init();
+        Audience_Announce::init();
+        Audience_Admin::init();
         Page_Faqs::init(); // Questions & answers on Home (GPS FAQ widget), About and Contact
         AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Legal_Page::init(); // Terms & Privacy page in the GPS design (+ the GIA privacy section)

@@ -9,6 +9,7 @@ use GPSC\Topic_Pages;
 use GPSC\Course_Catalog;
 use GPSC\Credits;
 use GPSC\AI_Search;
+use GPSC\Audience_Signup;
 
 $gps_key   = Topic_Pages::context();
 $gps_t     = Topic_Pages::topic($gps_key);
@@ -18,6 +19,8 @@ $gps_title = trim(get_the_title()) ?: $gps_t['title'];
 $gps_intro = trim((string) get_post_field('post_content', get_queried_object_id()));
 $gps_loc   = Topic_Pages::location();
 $gps_pace  = AI_Search::pace_id();
+// "Be the first to know": topic sign-up for the topics whose page this is ('' when none)
+$gps_notify = (!$gps_hub && class_exists(Audience_Signup::class)) ? Audience_Signup::render_section((int) get_queried_object_id(), isset($gps_t['subject']) ? $gps_t['subject'] : '') : '';
 
 $gps_faq = function (array $faqs, $question = '', $answer = '') {
     if ('' !== $answer && '' !== $question) {
@@ -116,7 +119,7 @@ get_header();
                 <p class="gps-catalog__lead"><?php echo esc_html($gps_t['lead']); ?></p>
                 <?php if ('courses' === $gps_t['kind']) : ?>
                     <p class="gps-topic__actions">
-                        <a class="gps-topic__btn gps-topic__btn--gold" href="#upcoming"><?php echo $gps_d['upcoming'] ? esc_html__('See upcoming courses', 'gps-courses') : esc_html__('Get notified of new dates', 'gps-courses'); ?></a>
+                        <a class="gps-topic__btn gps-topic__btn--gold" href="<?php echo $gps_d['upcoming'] || '' === $gps_notify ? '#upcoming' : '#gps-topic-notify'; ?>"><?php echo $gps_d['upcoming'] ? esc_html__('See upcoming courses', 'gps-courses') : esc_html__('Get notified of new dates', 'gps-courses'); ?></a>
                         <a class="gps-topic__btn gps-topic__btn--ghost" href="#faq"><?php esc_html_e('Questions & answers', 'gps-courses'); ?></a>
                     </p>
                 <?php elseif ('seminar' === $gps_t['kind'] && !empty($gps_d['seminar']['url'])) : ?>
@@ -189,6 +192,8 @@ get_header();
                 <?php endif; ?>
             </section>
 
+            <?php echo $gps_notify; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built escaped in Audience_Signup ?>
+
             <?php $gps_people($gps_d['people'], _n('Instructor', 'Instructors', max(1, count($gps_d['people'])), 'gps-courses')); ?>
             <?php $gps_past($gps_d['past'], __('Past courses', 'gps-courses')); ?>
             <?php $gps_faq($gps_d['faqs']); ?>
@@ -234,6 +239,7 @@ get_header();
                     </div>
                     <a class="gps-topic__btn gps-topic__btn--gold" href="<?php echo esc_url($gps_s['url']); ?>"><?php esc_html_e('Join the Monthly Seminars', 'gps-courses'); ?></a>
                 </section>
+                <?php echo $gps_notify; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built escaped in Audience_Signup ?>
                 <?php $gps_faq($gps_d['faqs']); ?>
             <?php else : ?>
                 <div class="gps-catalog__empty">

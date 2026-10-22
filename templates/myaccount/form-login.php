@@ -18,7 +18,9 @@ $login_url    = remove_query_arg('action', $gps['action_url']);
 $register_url = add_query_arg('action', 'register', $gps['action_url']);
 $need_username = 'no' === get_option('woocommerce_registration_generate_username');
 $need_password = 'no' === get_option('woocommerce_registration_generate_password');
-$posted_interests = (isset($_POST['gps_interests']) && is_array($_POST['gps_interests'])) ? array_map('sanitize_text_field', wp_unslash($_POST['gps_interests'])) : [];
+// Topics and roles post their IDs (Settings › Topics and roles); labels from an old form still validate
+$posted_interests = Account_Auth::posted_topics('gps_interests');
+$posted_role      = Account_Auth::posted_role('gps_profession');
 
 do_action('woocommerce_before_customer_login_form');
 ?>
@@ -208,8 +210,8 @@ do_action('woocommerce_before_customer_login_form');
                         <label for="gps_profession"><?php esc_html_e('Your role', 'gps-courses'); ?></label>
                         <select name="gps_profession" id="gps_profession" required data-gps-msg="role">
                             <option value=""><?php esc_html_e('Select your role', 'gps-courses'); ?></option>
-                            <?php foreach ($gps['roles'] as $role) : ?>
-                                <option value="<?php echo esc_attr($role); ?>"<?php selected(Account_Auth::posted('gps_profession'), $role); ?>><?php echo esc_html($role); ?></option>
+                            <?php foreach ($gps['roles'] as $role_id => $role) : ?>
+                                <option value="<?php echo esc_attr($role_id); ?>"<?php selected($posted_role, (string) $role_id); ?>><?php echo esc_html($role); ?></option>
                             <?php endforeach; ?>
                         </select>
                         <span class="gps-field__err" data-gps-err aria-live="polite"></span>
@@ -218,9 +220,9 @@ do_action('woocommerce_before_customer_login_form');
                     <fieldset class="gps-field gps-field--group" data-gps-group="interests">
                         <legend class="gps-field__label"><?php esc_html_e('Topics you\'re interested in', 'gps-courses'); ?> <span class="gps-opt"><?php esc_html_e('(pick at least one)', 'gps-courses'); ?></span></legend>
                         <div class="gps-chips">
-                            <?php foreach ($gps['interests'] as $topic) : ?>
+                            <?php foreach ($gps['interests'] as $topic_id => $topic) : ?>
                                 <label class="gps-chip">
-                                    <input type="checkbox" name="gps_interests[]" value="<?php echo esc_attr($topic); ?>"<?php checked(in_array($topic, $posted_interests, true)); ?>>
+                                    <input type="checkbox" name="gps_interests[]" value="<?php echo esc_attr($topic_id); ?>"<?php checked(in_array((string) $topic_id, $posted_interests, true)); ?>>
                                     <span><?php echo esc_html($topic); ?></span>
                                 </label>
                             <?php endforeach; ?>

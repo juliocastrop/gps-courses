@@ -21,6 +21,7 @@ if (!defined('ABSPATH')) exit;
  *   course-defaults  gps_course_page_settings    refund policy, FAQs, sponsors (Course_Page)
  *   seminars         gps_seminar_page_settings   moderator, topics, FAQs (Seminar_Page)
  *   tickets          gps_ticket_settings         ticket prefix, product category (here)
+ *   audience         (admin-post forms)          topics and roles (Audience_Admin)
  */
 class Settings {
 
@@ -166,6 +167,7 @@ class Settings {
             'course-defaults' => [__('Course defaults', 'gps-courses'), __('Refund policy, FAQs, sponsors', 'gps-courses')],
             'seminars'        => [__('Monthly Seminars', 'gps-courses'), __('Moderator, topics, policies', 'gps-courses')],
             'tickets'         => [__('Tickets & QR', 'gps-courses'), __('Code prefix, product category', 'gps-courses')],
+            'audience'        => [__('Topics and roles', 'gps-courses'), __('Forms, sign-ups, reports, CRM tags', 'gps-courses')],
         ];
     }
 
@@ -269,6 +271,11 @@ class Settings {
                             break;
                         case 'tickets':
                             self::render_tickets();
+                            break;
+                        case 'audience':
+                            if (class_exists(__NAMESPACE__ . '\\Audience_Admin')) {
+                                Audience_Admin::render_settings();
+                            }
                             break;
                         default:
                             self::render_business();

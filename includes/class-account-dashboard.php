@@ -25,7 +25,11 @@ class Account_Dashboard {
         'account'   => ['edit-account', 'edit-address'],
     ];
 
-    /** Interest (from registration) => words looked up in course titles, categories and tags. */
+    /**
+     * Interest (from registration) => words looked up in course titles. Only
+     * the first-load seed of Settings › Topics and roles (Audience_Topics) reads
+     * it now; topics, their words and tags are edited there.
+     */
     const INTEREST_KEYWORDS = [
         'Complex Treatment Planning'                 => ['treatment planning'],
         'Literature Review'                          => ['literature'],
@@ -174,7 +178,7 @@ class Account_Dashboard {
         $data = [
             'first_name'   => $user ? ($user->first_name ?: $user->display_name) : '',
             'full_name'    => $user ? (trim($user->first_name . ' ' . $user->last_name) ?: $user->display_name) : '',
-            'profession'   => (string) get_user_meta($user_id, 'gps_profession', true),
+            'profession'   => Audience_Topics::user_role_name($user_id),
             'member_since' => $user ? date_i18n('F Y', strtotime($user->user_registered)) : '',
             'next'         => $next,
             'credits'      => self::credits($user_id),
@@ -500,7 +504,8 @@ class Account_Dashboard {
         }
 
         $phone = (string) get_user_meta($user_id, 'billing_phone', true);
-        $role  = (string) get_user_meta($user_id, 'gps_profession', true);
+        // A role on file: an ID, or a label from before topics and roles had IDs
+        $role  = Audience_Topics::user_role($user_id) ?: (string) get_user_meta($user_id, 'gps_profession', true);
         if ($phone === '' || $role === '') {
             $alerts[] = [
                 'tone'  => 'info',
@@ -551,25 +556,18 @@ class Account_Dashboard {
             'ignore_sticky_posts' => true,
         ]);
 
-        $interests = array_filter((array) get_user_meta($user_id, 'gps_interests', true));
+        // The user's topics (Settings › Topics and roles) met by each course's topics
+        $interests = Audience_Topics::user_topics($user_id);
         $ranked    = [];
         foreach ($query->posts as $i => $post) {
             $cats = get_the_terms($post, 'gps_event_category');
-            $tags = get_the_terms($post, 'gps_event_tag');
             $cats = is_array($cats) ? wp_list_pluck($cats, 'name') : [];
-            $tags = is_array($tags) ? wp_list_pluck($tags, 'name') : [];
-            $haystack = strtolower($post->post_title . ' ' . implode(' ', array_merge($cats, $tags)));
 
             $match = '';
             $score = 0;
-            foreach ($interests as $topic) {
-                foreach (self::INTEREST_KEYWORDS[$topic] ?? [] as $word) {
-                    if (false !== strpos($haystack, $word)) {
-                        $score++;
-                        $match = $match ?: $topic;
-                        break;
-                    }
-                }
+            foreach (array_intersect($interests, Audience_Topics::course_topics($post->ID)) as $topic_id) {
+                $score++;
+                $match = $match ?: Audience_Topics::topic_name($topic_id);
             }
             $ranked[] = ['post' => $post, 'cats' => $cats, 'match' => $match, 'score' => $score, 'order' => $i];
         }
@@ -739,8 +737,14 @@ class Account_Dashboard {
     public static function render_profile_fields() {
         $user_id   = get_current_user_id();
         $phone     = (string) get_user_meta($user_id, 'billing_phone', true);
-        $role      = (string) get_user_meta($user_id, 'gps_profession', true);
-        $interests = (array) get_user_meta($user_id, 'gps_interests', true);
+        $role      = Audience_Topics::user_role($user_id);
+        $interests = Audience_Topics::user_topics($user_id);
+        // The box shows the marketing consent only (a topic sign-up never counts as consent)
+        $consent   = Audience_Topics::has_consent($user_id);
+        $roles     = Account_Auth::roles();
+        if ('' !== $role && !isset($roles[$role])) {
+            $roles[$role] = Audience_Topics::role_name($role); // archived role: keep it selected
+        }
         ?>
         <fieldset class="gps-profile" id="gps-profile">
             <legend><?php esc_html_e('Your practice', 'gps-courses'); ?></legend>
@@ -752,21 +756,31 @@ class Account_Dashboard {
                 <label for="gps_account_profession"><?php esc_html_e('Your role', 'gps-courses'); ?></label>
                 <select name="gps_account_profession" id="gps_account_profession">
                     <option value=""><?php esc_html_e('Select your role', 'gps-courses'); ?></option>
-                    <?php foreach (Account_Auth::roles() as $r) : ?>
-                        <option value="<?php echo esc_attr($r); ?>"<?php selected($role, $r); ?>><?php echo esc_html($r); ?></option>
+                    <?php foreach ($roles as $rid => $r) : ?>
+                        <option value="<?php echo esc_attr($rid); ?>"<?php selected($role, (string) $rid); ?>><?php echo esc_html($r); ?></option>
                     <?php endforeach; ?>
                 </select>
             </p>
-            <div class="gps-profile__topics">
-                <span class="gps-profile__label"><?php esc_html_e('Topics you\'re interested in', 'gps-courses'); ?></span>
+            <fieldset class="gps-profile__topics">
+                <legend class="gps-profile__label"><?php esc_html_e('Topics you\'re interested in', 'gps-courses'); ?></legend>
                 <div class="gps-chips">
-                    <?php foreach (Account_Auth::interests() as $topic) : ?>
+                    <?php foreach (Audience_Topics::names('account') as $tid => $topic) : ?>
                         <label class="gps-chip">
-                            <input type="checkbox" name="gps_account_interests[]" value="<?php echo esc_attr($topic); ?>"<?php checked(in_array($topic, $interests, true)); ?>>
+                            <input type="checkbox" name="gps_account_interests[]" value="<?php echo esc_attr($tid); ?>"<?php checked(in_array((string) $tid, $interests, true)); ?>>
                             <span><?php echo esc_html($topic); ?></span>
                         </label>
                     <?php endforeach; ?>
                 </div>
+            </fieldset>
+            <div class="gps-profile__emails">
+                <p class="gps-profile__h"><?php esc_html_e('Emails from GPS', 'gps-courses'); ?></p>
+                <input type="hidden" name="gps_account_consent_shown" value="1">
+                <input type="hidden" name="gps_account_consent_was" value="<?php echo $consent ? '1' : '0'; ?>">
+                <label class="gps-profile__consent" for="gps_account_consent">
+                    <input type="checkbox" name="gps_account_consent" id="gps_account_consent" value="1"<?php checked($consent); ?> aria-describedby="gps_account_consent-hint">
+                    <span><?php esc_html_e('Email me when there are new courses and seminars on my topics', 'gps-courses'); ?></span>
+                </label>
+                <span class="gps-profile__hint" id="gps_account_consent-hint"><?php esc_html_e('You always get emails about the courses you register for (tickets, reminders, certificates).', 'gps-courses'); ?></span>
             </div>
         </fieldset>
         <?php
@@ -789,13 +803,33 @@ class Account_Dashboard {
         $phone = isset($_POST['gps_account_phone']) ? sanitize_text_field(wp_unslash($_POST['gps_account_phone'])) : '';
         update_user_meta($user_id, 'billing_phone', $phone);
 
-        $role = sanitize_text_field(wp_unslash($_POST['gps_account_profession']));
-        if ($role === '' || in_array($role, Account_Auth::roles(), true)) {
-            update_user_meta($user_id, 'gps_profession', $role);
+        // Role: an active role ID (or label from an old form), or none
+        $posted_role = is_scalar($_POST['gps_account_profession']) ? sanitize_text_field(wp_unslash($_POST['gps_account_profession'])) : '';
+        $role        = '' === $posted_role ? '' : Account_Auth::posted_role('gps_account_profession');
+        $role        = ('' === $posted_role || '' !== $role) ? $role : null; // unknown value: leave as is
+
+        // Topics shown in Account details; picks it does not show (archived, hidden) stay
+        $shown  = array_keys(Audience_Topics::names('account'));
+        $posted = isset($_POST['gps_account_interests']) && is_array($_POST['gps_account_interests']) ? wp_unslash($_POST['gps_account_interests']) : [];
+        $topics = array_merge(
+            Audience_Topics::topic_ids_from($posted, $shown),
+            array_values(array_diff(Audience_Topics::user_topics($user_id), $shown))
+        );
+
+        // Consent changes only when the box was actually switched (on keeps its first
+        // date, off clears it); an old form without the box changes nothing
+        $consent = null;
+        if (!empty($_POST['gps_account_consent_shown'])) {
+            $now_on  = !empty($_POST['gps_account_consent']);
+            $was_on  = isset($_POST['gps_account_consent_was']) ? '1' === (string) $_POST['gps_account_consent_was'] : Audience_Topics::has_consent($user_id);
+            $consent = $now_on !== $was_on ? $now_on : null;
         }
 
-        $posted    = (isset($_POST['gps_account_interests']) && is_array($_POST['gps_account_interests'])) ? array_map('sanitize_text_field', wp_unslash($_POST['gps_account_interests'])) : [];
-        $interests = array_values(array_intersect(Account_Auth::interests(), $posted));
-        update_user_meta($user_id, 'gps_interests', $interests);
+        Audience_Topics::save_user_profile($user_id, $topics, $role, $consent, 'account');
+
+        // Switched off: the person's topic sign-ups stop too, so no announcement reaches them
+        if (false === $consent) {
+            Audience_Signup::end_signups((string) get_userdata($user_id)->user_email);
+        }
     }
 }

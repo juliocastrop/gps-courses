@@ -1285,6 +1285,7 @@ class Posttypes {
                     <li><a href="#gps-tab-qr"><span class="dashicons dashicons-share-alt2"></span> <?php _e('Promotional QR', 'gps-courses'); ?></a></li>
                     <li><a href="#gps-tab-hero"><span class="dashicons dashicons-slides"></span> <?php _e('Home hero', 'gps-courses'); ?></a></li>
                     <li><a href="#gps-tab-interest"><span class="dashicons dashicons-groups"></span> <?php _e('Interest list', 'gps-courses'); ?></a></li>
+                    <li><a href="#gps-tab-audience"><span class="dashicons dashicons-megaphone"></span> <?php esc_html_e('Interested people', 'gps-courses'); ?></a></li>
                 </ul>
 
                 <!-- Basic Info Tab -->
@@ -1540,6 +1541,15 @@ class Posttypes {
                     <?php
                     if (class_exists('\GPSC\Interest_List')) {
                         \GPSC\Interest_List::render_event_tab($post);
+                    }
+                    ?>
+                </div>
+
+                <!-- Interested people Tab (course topics + announce new dates) -->
+                <div id="gps-tab-audience" class="gps-tab-content">
+                    <?php
+                    if (class_exists('\GPSC\Audience_Announce')) {
+                        \GPSC\Audience_Announce::render_event_tab($post);
                     }
                     ?>
                 </div>

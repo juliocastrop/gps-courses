@@ -117,6 +117,20 @@ class Email_Catalog {
                 'button'  => 'See dates and register',
             ], ['placeholders' => ['first_name', 'course', 'dates'], 'parts' => 'GPSC\Interest_List::email_parts', 'sample' => 'GPSC\Interest_List::email_sample']),
 
+            'topic_signup_confirm' => $e('courses', __('Confirm topic sign-up', 'gps-courses'), __('A visitor signs up on a topic page (double opt-in)', 'gps-courses'), __('Visitor', 'gps-courses'), [
+                'subject' => 'Confirm your subscription',
+                'heading' => 'Confirm your email',
+                'intro'   => 'Please confirm that you want an email when we publish new courses on {topics}.',
+                'button'  => 'Confirm my subscription',
+            ], ['placeholders' => ['first_name', 'topics'], 'can_disable' => false, 'sample' => 'GPSC\Audience_Signup::confirm_email_sample']),
+
+            'course_announcement' => $e('courses', __('Course announcement', 'gps-courses'), __('Sent by hand from a course\'s "Interested people" tab', 'gps-courses'), __('People interested in the course or its topics', 'gps-courses'), [
+                'subject' => 'New dates: {course}, {dates}',
+                'heading' => 'New dates are open',
+                'intro'   => 'Registration is open for {course}.',
+                'button'  => 'Register',
+            ], ['placeholders' => ['first_name', 'course', 'dates', 'topic'], 'can_disable' => false, 'parts' => 'GPSC\Audience_Announce::email_parts', 'sample' => 'GPSC\Audience_Announce::email_sample']),
+
             'blast' => $e('courses', __('Email blast', 'gps-courses'), __('Sent from Reports › Email Blast', 'gps-courses'), __('Course attendees', 'gps-courses'), [
                 'subject' => '', 'heading' => '', 'intro' => '', 'button' => '',
             ], ['editable' => false, 'can_disable' => false, 'manage_url' => 'admin.php?page=gps-reports']),

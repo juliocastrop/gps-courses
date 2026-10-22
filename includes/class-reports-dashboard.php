@@ -8,7 +8,8 @@ if (!defined('ABSPATH')) exit;
  *
  * Views (?view=): overview (default), course (&id=, a course run; a course
  * with editions shows all of them, &scope=legacy only its own older tickets)
- * and exports (Report_Exports). Figures come from Report_Data, whose
+ * audience (Audience_Report: people by topic) and exports (Report_Exports).
+ * Figures come from Report_Data, whose
  * docblock defines every metric. Styles: assets/css/admin-reports-dashboard.css
  * scoped under #gps-rd; behaviour: assets/js/admin-reports-dashboard.js.
  */
@@ -67,6 +68,8 @@ class Reports_Dashboard {
             Report_Exports::render_page();
         } elseif ('course' === $view) {
             self::render_course();
+        } elseif ('audience' === $view && class_exists(__NAMESPACE__ . '\\Audience_Report')) {
+            Audience_Report::render();
         } else {
             self::render_overview();
         }
@@ -76,6 +79,8 @@ class Reports_Dashboard {
     protected static function subnav($view) {
         $items = [
             'overview' => [__('Overview', 'gps-courses'), self::url(['view' => null, 'id' => null, 'scope' => null])],
+            'seminars' => [__('Seminars', 'gps-courses'), admin_url('admin.php?page=gps-seminar-reports')],
+            'audience' => [__('Audience', 'gps-courses'), self::url(['view' => 'audience', 'id' => null, 'scope' => null], false)],
             'exports'  => [__('Exports', 'gps-courses'), self::url(['view' => 'exports', 'id' => null, 'scope' => null], false)],
         ];
         echo '<nav class="gps-rd-subnav" aria-label="' . esc_attr__('Report views', 'gps-courses') . '">';
@@ -83,7 +88,6 @@ class Reports_Dashboard {
             $on = $key === $view || ('overview' === $key && 'course' === $view);
             echo '<a href="' . esc_url($item[1]) . '"' . ($on ? ' class="is-current" aria-current="page"' : '') . '>' . esc_html($item[0]) . '</a>';
         }
-        echo '<a href="' . esc_url(admin_url('admin.php?page=gps-seminar-reports')) . '">' . esc_html__('Seminars', 'gps-courses') . '</a>';
         echo '</nav>';
     }
 

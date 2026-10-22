@@ -361,3 +361,113 @@
     #gps-catalog .gps-topic__answer { padding: 20px; }
     #gps-catalog .gps-topic__actions .gps-topic__btn { flex: 1 1 100%; }
 }
+
+/* ===================================================================
+ * "Be the first to know": topic sign-up (Audience_Signup::render_section)
+ * Mobile first: one column, 16px inputs (no zoom on iOS), 46px+ targets.
+ * =================================================================== */
+
+#gps-catalog .gps-topic__notify {
+    display: grid;
+    gap: 18px;
+    padding: 24px 20px;
+    border-radius: var(--gps-card-radius, 14px);
+    background: #fff;
+    box-shadow: 0 1px 0 var(--gps-line), 0 18px 40px -24px rgba(18, 38, 74, .45);
+    scroll-margin-top: 110px;
+}
+#gps-catalog .gps-topic__notify-text p { margin: 6px 0 0; color: var(--gps-muted); line-height: 1.55; }
+#gps-catalog .gps-tsign { margin: 0; }
+#gps-catalog .gps-tsign__fields { display: grid; gap: 14px; }
+#gps-catalog .gps-tsign__field { display: grid; gap: 6px; }
+#gps-catalog .gps-tsign__field label {
+    font-family: var(--gps-font);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--gps-ink);
+}
+#gps-catalog .gps-tsign__opt { font-weight: 500; color: var(--gps-muted); }
+#gps-catalog .gps-tsign input[type="text"],
+#gps-catalog .gps-tsign input[type="email"],
+#gps-catalog .gps-tsign select {
+    width: 100%;
+    min-height: 48px;
+    padding: 11px 13px;
+    font-family: var(--gps-font);
+    font-size: 16px;
+    color: var(--gps-ink);
+    background: var(--gps-field);
+    border: 1.5px solid var(--gps-line);
+    border-radius: var(--gps-radius);
+    box-shadow: none;
+}
+#gps-catalog .gps-tsign input:focus,
+#gps-catalog .gps-tsign select:focus {
+    outline: none;
+    border-color: var(--gps-blue);
+    background: #fff;
+    box-shadow: var(--gps-focus);
+}
+#gps-catalog .gps-tsign input[aria-invalid="true"] { border-color: var(--gps-err); }
+#gps-catalog .gps-tsign__check {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    min-height: 44px;
+    padding: 10px 0;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--gps-ink);
+    cursor: pointer;
+}
+#gps-catalog .gps-tsign__check input { flex: 0 0 auto; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--gps-navy); }
+#gps-catalog .gps-tsign__who { margin: 0; color: var(--gps-ink); }
+#gps-catalog .gps-tsign__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 50px;
+    padding: 12px 22px;
+    border: 0;
+    border-radius: var(--gps-radius);
+    background: var(--gps-navy);
+    color: #fff;
+    font-family: var(--gps-font);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+}
+#gps-catalog .gps-tsign__btn:hover { background: var(--gps-navy-deep); }
+#gps-catalog .gps-tsign__btn:focus-visible { outline: 3px solid rgba(11, 82, 172, .45); outline-offset: 2px; }
+#gps-catalog .gps-tsign__btn[disabled] { opacity: .7; cursor: wait; }
+#gps-catalog .gps-tsign__fine { margin: 0; font-size: 13px; color: var(--gps-muted); }
+#gps-catalog .gps-tsign__fine a { color: var(--gps-blue); }
+#gps-catalog .gps-tsign__msg {
+    padding: 14px 16px;
+    border-radius: var(--gps-radius);
+    font-weight: 600;
+    line-height: 1.5;
+}
+#gps-catalog .gps-tsign__msg.is-ok { background: var(--gps-ok-tint); color: var(--gps-ok); }
+#gps-catalog .gps-tsign__msg.is-error { background: var(--gps-err-tint); color: var(--gps-err); }
+#gps-catalog .gps-tsign__msg:focus { outline: none; }
+#gps-catalog .gps-tsign__msg:not([hidden]) + * { margin-top: 0; }
+#gps-catalog .gps-tsign .gps-hp {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+}
+
+@media (min-width: 768px) {
+    #gps-catalog .gps-topic__notify {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 32px;
+        align-items: start;
+        padding: 32px;
+    }
+    #gps-catalog .gps-tsign__btn { width: auto; justify-self: start; }
+}
