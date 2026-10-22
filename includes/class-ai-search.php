@@ -684,7 +684,7 @@ class AI_Search {
         }
         $alt = (array) apply_filters('gpsc_org_alternate_names', ['Georgia Prosthodontics Study Club', 'GPS Dental Training Center']);
         $data['alternateName'] = array_values(array_unique(array_merge(isset($data['alternateName']) ? (array) $data['alternateName'] : [], $alt)));
-        $same = (array) apply_filters('gpsc_org_same_as', ['https://www.facebook.com/GPSDentalTraining/', 'https://www.instagram.com/gpsdentaltraining/']);
+        $same = (array) apply_filters('gpsc_org_same_as', ['https://www.facebook.com/GPSDentalTraining/', 'https://www.instagram.com/gpsdentaltraining/', 'https://www.linkedin.com/company/gps-dental-training']);
         $data['sameAs'] = array_values(array_unique(array_merge(isset($data['sameAs']) ? (array) $data['sameAs'] : [], $same)));
         if (empty($data['hasCredential'])) {
             $data['hasCredential'] = [
