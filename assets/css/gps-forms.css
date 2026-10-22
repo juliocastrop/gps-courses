@@ -682,3 +682,10 @@
         transition: none !important;
     }
 }
+
+/* Site header (Elementor): transparent over the navy heroes. Pages with no dark
+   hero under it (My Account, cart, checkout, plain pages) get the same navy, so
+   the white menu never sits on a white page. */
+body:not(.home):not(:has(.gps-cp-hero, .gps-catalog__hero)) [data-elementor-type="header"] > .e-con {
+    background-color: #12264a !important;
+}

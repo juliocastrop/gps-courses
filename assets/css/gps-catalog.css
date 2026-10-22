@@ -36,7 +36,18 @@
 #gps-catalog .gps-catalog__hero {
     background: linear-gradient(135deg, var(--gps-navy) 0%, var(--gps-navy-deep) 100%);
     color: #fff;
-    padding-block: 56px 48px;
+    /* The site header is transparent and sits in the page flow: slide the hero up
+       under it (as on the course and About pages) and keep the content clear of it */
+    margin-top: calc(-1 * var(--gps-header-h, 100px));
+    padding-block: calc(56px + var(--gps-header-h, 100px)) 48px;
+}
+
+@media (max-width: 1024px) {
+    #gps-catalog { --gps-header-h: 85px; }
+}
+
+@media (max-width: 767px) {
+    #gps-catalog { --gps-header-h: 65px; }
 }
 
 #gps-catalog .gps-catalog__eyebrow {
