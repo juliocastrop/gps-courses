@@ -17,6 +17,7 @@ class Tickets_Admin {
         add_action('admin_notices', [__CLASS__, 'show_admin_notices']);
         add_action('admin_enqueue_scripts', [__CLASS__, 'enqueue_scripts']);
         add_action('wp_ajax_gps_assign_attendee', [__CLASS__, 'ajax_assign_attendee']);
+        add_action('wp_ajax_gps_pt_search_users', [__CLASS__, 'ajax_search_users']);
     }
 
     /**
@@ -193,18 +194,87 @@ class Tickets_Admin {
             return;
         }
 
+        $set_css = GPSC_PATH . 'assets/css/admin-settings.css';
+        $css     = GPSC_PATH . 'assets/css/admin-purchased-tickets.css';
+        $js      = GPSC_PATH . 'assets/js/admin-purchased-tickets.js';
+
+        wp_enqueue_style('gps-pt-font', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap', [], null);
+        wp_enqueue_style('gps-settings', GPSC_URL . 'assets/css/admin-settings.css', ['gps-pt-font'], file_exists($set_css) ? (string) filemtime($set_css) : GPSC_VERSION);
+        wp_enqueue_style('gps-purchased-tickets', GPSC_URL . 'assets/css/admin-purchased-tickets.css', ['gps-settings'], file_exists($css) ? (string) filemtime($css) : GPSC_VERSION);
+
         wp_enqueue_script(
             'gps-tickets-admin',
-            GPSC_URL . 'assets/js/tickets-admin.js',
+            GPSC_URL . 'assets/js/admin-purchased-tickets.js',
             ['jquery'],
-            GPSC_VERSION,
+            file_exists($js) ? (string) filemtime($js) : GPSC_VERSION,
             true
         );
 
         wp_localize_script('gps-tickets-admin', 'gpsTicketsAdmin', [
-            'ajaxurl' => admin_url('admin-ajax.php'),
-            'nonce'   => wp_create_nonce('gps_assign_attendee_nonce'),
+            'ajaxurl'     => admin_url('admin-ajax.php'),
+            'nonce'       => wp_create_nonce('gps_assign_attendee_nonce'),
+            'searchNonce' => wp_create_nonce('gps_pt_search_users'),
+            'i18n'        => [
+                'required'     => __('Enter the attendee\'s full name and email.', 'gps-courses'),
+                'badEmail'     => __('Enter a valid email address.', 'gps-courses'),
+                'saving'       => __('Saving…', 'gps-courses'),
+                'save'         => __('Save attendee', 'gps-courses'),
+                'removing'     => __('Giving it back…', 'gps-courses'),
+                'clear'        => __('Give it back to the buyer', 'gps-courses'),
+                'confirmClear' => __('Give this ticket back to the buyer? The buyer becomes the attendee again.', 'gps-courses'),
+                'error'        => __('Something went wrong. Please try again.', 'gps-courses'),
+                'connection'   => __('Connection error. Please try again.', 'gps-courses'),
+                'emailFailed'  => __('The ticket email could not be sent. Use "Resend ticket".', 'gps-courses'),
+                'searching'    => __('Searching…', 'gps-courses'),
+                'noResults'    => __('No account found. Enter their details below.', 'gps-courses'),
+                /* translators: %d: number of accounts found */
+                'results'      => __('%d accounts found. Use the arrow keys to choose one.', 'gps-courses'),
+                /* translators: %s: buyer name */
+                'boughtBy'     => __('Bought by %s', 'gps-courses'),
+                /* translators: %s: buyer name */
+                'subtitle'     => __('bought by %s', 'gps-courses'),
+                /* translators: 1: attendee name, 2: email */
+                'picked'       => __('Selected %1$s (%2$s).', 'gps-courses'),
+            ],
         ]);
+    }
+
+    /**
+     * AJAX: find WP accounts by name or email for the Change attendee dialog.
+     * Only fills the dialog's name and email; the assignment itself still goes
+     * through gps_assign_attendee, which resolves the account by email.
+     */
+    public static function ajax_search_users() {
+        check_ajax_referer('gps_pt_search_users', 'nonce');
+
+        if (!current_user_can('manage_options') || !current_user_can('list_users')) {
+            wp_send_json_error(['message' => __('Permission denied', 'gps-courses')]);
+        }
+
+        $term = isset($_POST['term']) ? trim(sanitize_text_field(wp_unslash($_POST['term']))) : '';
+        if (strlen($term) < 2) {
+            wp_send_json_success(['users' => []]);
+        }
+
+        $query = new \WP_User_Query([
+            'search'         => '*' . $term . '*',
+            'search_columns' => ['user_login', 'user_email', 'user_nicename', 'display_name'],
+            'number'         => 8,
+            'orderby'        => 'display_name',
+            'order'          => 'ASC',
+            'fields'         => ['display_name', 'user_email'],
+            'count_total'    => false,
+        ]);
+
+        $users = [];
+        foreach ((array) $query->get_results() as $user) {
+            $users[] = [
+                'name'  => (string) $user->display_name,
+                'email' => (string) $user->user_email,
+            ];
+        }
+
+        wp_send_json_success(['users' => $users]);
     }
 
     /**
@@ -575,15 +645,247 @@ class Tickets_Admin {
         exit;
     }
 
+    /** Rows per page on the Purchased Tickets list. */
+    const PER_PAGE = 25;
+
+    /**
+     * SQL that is true when a ticket counts as checked in: marked used, or it
+     * has a row in gps_attendance (what Attendance::check_in() writes).
+     */
+    protected static function checked_in_sql() {
+        global $wpdb;
+        return "(t.status = 'used' OR EXISTS (SELECT 1 FROM {$wpdb->prefix}gps_attendance a WHERE a.ticket_id = t.id))";
+    }
+
+    /** FROM + JOINs of the list, same tables as get_tickets(). */
+    protected static function list_from_sql() {
+        global $wpdb;
+        return "FROM {$wpdb->prefix}gps_tickets t
+                  INNER JOIN {$wpdb->posts} p ON t.event_id = p.ID
+                  LEFT JOIN {$wpdb->posts} tt ON t.ticket_type_id = tt.ID
+                  LEFT JOIN {$wpdb->users} u ON t.user_id = u.ID";
+    }
+
+    /**
+     * WHERE clauses for the list: course, status (valid / used / cancelled)
+     * and a search over attendee, buyer, phone, ticket code and order id.
+     */
+    protected static function list_where($event_filter, $status = '', $search = '') {
+        global $wpdb;
+        $where = [];
+
+        if ($event_filter) {
+            $where[] = $wpdb->prepare('t.event_id = %d', $event_filter);
+        }
+
+        $checked = self::checked_in_sql();
+        if ('valid' === $status) {
+            $where[] = "(t.status = 'valid' AND NOT $checked)";
+        } elseif ('used' === $status) {
+            $where[] = "(t.status <> 'cancelled' AND $checked)";
+        } elseif ('cancelled' === $status) {
+            $where[] = "t.status = 'cancelled'";
+        }
+
+        if ('' !== $search) {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $or   = [];
+            foreach (['t.attendee_name', 't.attendee_email', 't.designated_attendee_name', 't.designated_attendee_email', 't.ticket_code', 'u.display_name', 'u.user_email'] as $col) {
+                $or[] = $wpdb->prepare("$col LIKE %s", $like);
+            }
+            $or[] = $wpdb->prepare(
+                "EXISTS (SELECT 1 FROM {$wpdb->usermeta} um WHERE um.meta_key = 'billing_phone' AND um.user_id IN (t.user_id, t.designated_attendee_id) AND um.user_id > 0 AND um.meta_value LIKE %s)",
+                $like
+            );
+            // Designated attendee whose account is not linked on the ticket yet
+            $or[] = $wpdb->prepare(
+                "EXISTS (SELECT 1 FROM {$wpdb->users} du INNER JOIN {$wpdb->usermeta} dm ON dm.user_id = du.ID AND dm.meta_key = 'billing_phone'
+                         WHERE t.designated_attendee_email IS NOT NULL AND t.designated_attendee_email <> ''
+                         AND du.user_email = t.designated_attendee_email AND dm.meta_value LIKE %s)",
+                $like
+            );
+            if (self::hpos_enabled()) {
+                $or[] = $wpdb->prepare(
+                    "EXISTS (SELECT 1 FROM {$wpdb->prefix}wc_order_addresses oa WHERE oa.order_id = t.order_id AND oa.address_type = 'billing' AND oa.phone LIKE %s)",
+                    $like
+                );
+            } else {
+                $or[] = $wpdb->prepare(
+                    "EXISTS (SELECT 1 FROM {$wpdb->postmeta} pm WHERE pm.post_id = t.order_id AND pm.meta_key = '_billing_phone' AND pm.meta_value LIKE %s)",
+                    $like
+                );
+            }
+            $order_no = ltrim($search, '#');
+            if ('' !== $order_no && ctype_digit($order_no)) {
+                $or[] = $wpdb->prepare('t.order_id = %d', (int) $order_no);
+            }
+            $where[] = '(' . implode(' OR ', $or) . ')';
+        }
+
+        return $where;
+    }
+
+    /** WooCommerce stores orders in its own tables (HPOS). */
+    protected static function hpos_enabled() {
+        return class_exists('\Automattic\WooCommerce\Utilities\OrderUtil')
+            && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+    }
+
+    /**
+     * One page of the list plus the total that matches the filters.
+     *
+     * @return array ['rows' => object[], 'total' => int]
+     */
+    public static function list_page($event_filter, $status, $search, $paged) {
+        global $wpdb;
+        $where = self::list_where($event_filter, $status, $search);
+        $sql_w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $from  = self::list_from_sql();
+
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) $from $sql_w");
+        $rows  = $wpdb->get_results($wpdb->prepare(
+            "SELECT t.*,
+                    p.post_title as event_title,
+                    tt.post_title as ticket_type,
+                    u.display_name, u.user_email,
+                    " . self::checked_in_sql() . " as gps_checked_in
+             $from $sql_w
+             ORDER BY t.created_at DESC, t.id DESC
+             LIMIT %d OFFSET %d",
+            self::PER_PAGE,
+            max(0, ($paged - 1) * self::PER_PAGE)
+        ));
+
+        return ['rows' => $rows ?: [], 'total' => $total];
+    }
+
+    /**
+     * Key figures for a course (or every course): sold (valid + used),
+     * attendee other than the buyer, checked in, cancelled.
+     */
+    public static function list_kpis($event_filter) {
+        global $wpdb;
+        $where = self::list_where($event_filter);
+        $sql_w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $from  = self::list_from_sql();
+
+        $row = $wpdb->get_row(
+            "SELECT SUM(t.status IN ('valid','used')) as sold,
+                    SUM(t.status <> 'cancelled' AND " . self::checked_in_sql() . ") as checked_in,
+                    SUM(t.status = 'cancelled') as cancelled
+             $from $sql_w"
+        );
+
+        // Only tickets with a designation can have someone else as attendee
+        $designated = $wpdb->get_results(
+            "SELECT t.*, u.display_name, u.user_email
+             $from " . ($sql_w ? $sql_w . ' AND ' : ' WHERE ') . "t.status <> 'cancelled'
+             AND ((t.designated_attendee_email IS NOT NULL AND t.designated_attendee_email <> '')
+               OR (t.designated_attendee_name IS NOT NULL AND t.designated_attendee_name <> ''))"
+        );
+        $other = 0;
+        foreach ((array) $designated as $ticket) {
+            if (self::attendee_differs($ticket, self::row_attendee($ticket))) {
+                $other++;
+            }
+        }
+
+        return [
+            'sold'       => $row ? (int) $row->sold : 0,
+            'other'      => $other,
+            'checked_in' => $row ? (int) $row->checked_in : 0,
+            'cancelled'  => $row ? (int) $row->cancelled : 0,
+        ];
+    }
+
+    /** Buyer name and email as the list has always shown them. */
+    protected static function buyer_of($ticket) {
+        return [
+            'name'  => $ticket->attendee_name ?: (isset($ticket->display_name) ? (string) $ticket->display_name : ''),
+            'email' => $ticket->attendee_email ?: (isset($ticket->user_email) ? (string) $ticket->user_email : ''),
+        ];
+    }
+
+    /**
+     * Effective attendee name and email from the row alone (designated, else
+     * buyer), same rule as get_effective_attendee() but with no account lookup
+     * and no write, so rendering the list never touches the database.
+     */
+    protected static function row_attendee($ticket) {
+        return (object) [
+            'name'  => !empty($ticket->designated_attendee_name) ? $ticket->designated_attendee_name : $ticket->attendee_name,
+            'email' => !empty($ticket->designated_attendee_email) ? $ticket->designated_attendee_email : $ticket->attendee_email,
+        ];
+    }
+
+    /**
+     * Phone for the list, same order as get_attendee_phone() (attendee account
+     * billing phone, then the order's) but read-only: the designated account is
+     * looked up by email without storing its id on the ticket.
+     */
+    protected static function row_phone($ticket, $order) {
+        $user_id = 0;
+        if (!empty($ticket->designated_attendee_id)) {
+            $user_id = (int) $ticket->designated_attendee_id;
+        } elseif (!empty($ticket->designated_attendee_email)) {
+            $user = get_user_by('email', $ticket->designated_attendee_email);
+            $user_id = $user ? (int) $user->ID : 0;
+        } else {
+            $user_id = (int) $ticket->user_id;
+        }
+        if ($user_id) {
+            $phone = get_user_meta($user_id, 'billing_phone', true);
+            if (!empty($phone)) {
+                return $phone;
+            }
+        }
+        return $order ? (string) $order->get_billing_phone() : '';
+    }
+
+    /** The effective attendee is someone other than the buyer. */
+    protected static function attendee_differs($ticket, $effective) {
+        if (empty($ticket->designated_attendee_name) && empty($ticket->designated_attendee_email)) {
+            return false;
+        }
+        $buyer = self::buyer_of($ticket);
+        $a = strtolower(trim((string) $effective->email));
+        $b = strtolower(trim((string) $buyer['email']));
+        if ('' !== $a || '' !== $b) {
+            return $a !== $b;
+        }
+        return 0 !== strcasecmp(trim((string) $effective->name), trim((string) $buyer['name']));
+    }
+
+    /** List URL with the given filters (empty values dropped). */
+    protected static function list_url(array $args = []) {
+        $args = array_filter(array_merge(['page' => 'gps-purchased-tickets'], $args), function ($v) {
+            return '' !== $v && null !== $v && 0 !== $v && false !== $v;
+        });
+        return add_query_arg($args, admin_url('admin.php'));
+    }
+
     /**
      * Render tickets page
      */
     public static function render_tickets_page() {
-        global $wpdb;
-
         $event_filter = isset($_GET['event_id']) ? (int) $_GET['event_id'] : 0;
+        $status       = isset($_GET['ticket_status']) ? sanitize_key(wp_unslash($_GET['ticket_status'])) : '';
+        if (!in_array($status, ['valid', 'used', 'cancelled'], true)) {
+            $status = '';
+        }
+        $search = isset($_GET['search']) ? trim(sanitize_text_field(wp_unslash($_GET['search']))) : '';
+        $paged  = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
 
-        $tickets = self::get_tickets($event_filter);
+        $page  = self::list_page($event_filter, $status, $search, $paged);
+        $pages = max(1, (int) ceil($page['total'] / self::PER_PAGE));
+        if ($paged > $pages) {
+            $paged = $pages;
+            $page  = self::list_page($event_filter, $status, $search, $paged);
+        }
+        $tickets = $page['rows'];
+        $kpis    = self::list_kpis($event_filter);
+        $filters = ['event_id' => $event_filter, 'ticket_status' => $status, 'search' => $search];
+        $filtered = '' !== $status || '' !== $search;
 
         $events = Editions::picker_posts(get_posts([
             'post_type' => 'gps_event',
@@ -594,307 +896,283 @@ class Tickets_Admin {
             Editions::QUERY_VAR => true, // editions instead of a course that has them
         ]), $event_filter);
 
+        $export_url = add_query_arg([
+            'page'                => 'gps-purchased-tickets',
+            'event_id'            => $event_filter ?: false,
+            'gps_export_tickets'  => 1,
+            'gps_export_nonce'    => wp_create_nonce('gps_export_tickets'),
+        ], admin_url('admin.php'));
+
+        $scope = $event_filter ? __('for this course', 'gps-courses') : __('across all courses', 'gps-courses');
+        $cards = [
+            ['label' => __('Tickets sold', 'gps-courses'), 'value' => $kpis['sold'], 'sub' => $scope],
+            ['label' => __('Attendee assigned', 'gps-courses'), 'value' => $kpis['other'], 'sub' => __('someone other than the buyer', 'gps-courses')],
+            ['label' => __('Checked in', 'gps-courses'), 'value' => $kpis['checked_in'], 'sub' => __('on the course days', 'gps-courses')],
+            ['label' => __('Cancelled', 'gps-courses'), 'value' => $kpis['cancelled'], 'sub' => __('not counted as sold', 'gps-courses')],
+        ];
+        $statuses = [
+            ''          => __('Any', 'gps-courses'),
+            'valid'     => __('Valid', 'gps-courses'),
+            'used'      => __('Checked in', 'gps-courses'),
+            'cancelled' => __('Cancelled', 'gps-courses'),
+        ];
+        $order_labels = [
+            'processing' => __('Processing', 'gps-courses'),
+            'pending'    => __('Pending payment', 'gps-courses'),
+            'on-hold'    => __('On hold', 'gps-courses'),
+            'cancelled'  => __('Cancelled', 'gps-courses'),
+            'refunded'   => __('Refunded', 'gps-courses'),
+            'failed'     => __('Failed', 'gps-courses'),
+        ];
+        $first = $page['total'] ? (($paged - 1) * self::PER_PAGE) + 1 : 0;
+        $last  = min($page['total'], $paged * self::PER_PAGE);
+        $datetime_format = get_option('date_format') . ' ' . get_option('time_format');
         ?>
-        <div class="wrap">
-            <h1><?php _e('Purchased Tickets', 'gps-courses'); ?></h1>
+        <div class="wrap gps-pt-wrap">
+            <div id="gps-settings" class="gps-pt">
+                <header class="gps-pt-header">
+                    <div class="gps-pt-header__text">
+                        <h1 class="gps-set-h1"><?php esc_html_e('Purchased tickets', 'gps-courses'); ?></h1>
+                        <p class="gps-pt-lead"><?php esc_html_e('Every seat sold. Resend a ticket, change who attends, or open the QR code.', 'gps-courses'); ?></p>
+                    </div>
+                    <a href="<?php echo esc_url($export_url); ?>" class="gps-set-btn gps-set-btn--secondary gps-pt-btn"><?php esc_html_e('Export CSV', 'gps-courses'); ?></a>
+                </header>
+                <hr class="wp-header-end">
 
-            <!-- Filter + Export -->
-            <div style="display: flex; align-items: center; gap: 12px; margin: 20px 0;">
-                <form method="get" style="margin: 0;">
-                    <input type="hidden" name="page" value="gps-purchased-tickets">
-                    <select name="event_id" onchange="this.form.submit()">
-                        <option value=""><?php _e('All Events', 'gps-courses'); ?></option>
-                        <?php foreach ($events as $event): ?>
-                            <option value="<?php echo $event->ID; ?>" <?php selected($event_filter, $event->ID); ?>>
-                                <?php echo esc_html(Editions::label($event)); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </form>
+                <div class="gps-pt-flash" role="status" aria-live="polite" hidden></div>
 
-                <?php
-                $export_url = add_query_arg([
-                    'page'                => 'gps-purchased-tickets',
-                    'event_id'            => $event_filter ?: false,
-                    'gps_export_tickets'  => 1,
-                    'gps_export_nonce'    => wp_create_nonce('gps_export_tickets'),
-                ], admin_url('admin.php'));
-                ?>
-                <a href="<?php echo esc_url($export_url); ?>" class="button">
-                    <span class="dashicons dashicons-download" style="font-size: 16px; margin-top: 4px;"></span>
-                    <?php _e('Export to CSV', 'gps-courses'); ?>
-                </a>
+                <section class="gps-pt-kpis" aria-label="<?php esc_attr_e('Key figures', 'gps-courses'); ?>">
+                    <?php foreach ($cards as $card) : ?>
+                        <div class="gps-pt-kpi">
+                            <span class="gps-pt-kpi__label"><?php echo esc_html($card['label']); ?></span>
+                            <span class="gps-pt-kpi__value"><?php echo esc_html(number_format_i18n($card['value'])); ?></span>
+                            <span class="gps-pt-kpi__sub"><?php echo esc_html($card['sub']); ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
+
+                <section class="gps-set-card gps-pt-card" aria-labelledby="gps-pt-h">
+                    <h2 id="gps-pt-h" class="screen-reader-text"><?php esc_html_e('Tickets', 'gps-courses'); ?></h2>
+
+                    <form class="gps-pt-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" role="search" aria-label="<?php esc_attr_e('Filter tickets', 'gps-courses'); ?>">
+                        <input type="hidden" name="page" value="gps-purchased-tickets">
+                        <div class="gps-set-field gps-pt-filters__course">
+                            <label for="gps-pt-f-course"><?php esc_html_e('Course', 'gps-courses'); ?></label>
+                            <select name="event_id" id="gps-pt-f-course" data-gps-autosubmit>
+                                <option value=""><?php esc_html_e('All courses', 'gps-courses'); ?></option>
+                                <?php foreach ($events as $event) : ?>
+                                    <option value="<?php echo (int) $event->ID; ?>" <?php selected($event_filter, $event->ID); ?>><?php echo esc_html(Editions::label($event)); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="gps-set-field">
+                            <label for="gps-pt-f-status"><?php esc_html_e('Status', 'gps-courses'); ?></label>
+                            <select name="ticket_status" id="gps-pt-f-status" data-gps-autosubmit>
+                                <?php foreach ($statuses as $value => $label) : ?>
+                                    <option value="<?php echo esc_attr($value); ?>" <?php selected($status, $value); ?>><?php echo esc_html($label); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="gps-set-field gps-pt-filters__search">
+                            <label for="gps-pt-f-search"><?php esc_html_e('Search', 'gps-courses'); ?></label>
+                            <input type="search" name="search" id="gps-pt-f-search" value="<?php echo esc_attr($search); ?>" placeholder="<?php esc_attr_e('Name, email, phone, ticket code or order #', 'gps-courses'); ?>">
+                        </div>
+                        <div class="gps-pt-filters__actions">
+                            <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-pt-btn"><?php esc_html_e('Filter', 'gps-courses'); ?></button>
+                            <?php if ($filtered) : ?>
+                                <a class="gps-pt-linkbtn" href="<?php echo esc_url(self::list_url(['event_id' => $event_filter])); ?>"><?php esc_html_e('Reset', 'gps-courses'); ?></a>
+                            <?php endif; ?>
+                        </div>
+                    </form>
+
+                    <div class="gps-pt-scroll" tabindex="0" role="region" aria-labelledby="gps-pt-h">
+                        <table class="gps-pt-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><?php esc_html_e('Attendee', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Ticket', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Order', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                                    <th scope="col" class="gps-pt-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php if (empty($tickets)) : ?>
+                                <tr>
+                                    <td colspan="5" class="gps-pt-empty">
+                                        <strong><?php echo $filtered ? esc_html__('No tickets match these filters.', 'gps-courses') : esc_html__('No tickets found.', 'gps-courses'); ?></strong>
+                                        <?php if ($filtered) : ?>
+                                            <a href="<?php echo esc_url(self::list_url(['event_id' => $event_filter])); ?>"><?php esc_html_e('Clear status and search', 'gps-courses'); ?></a>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php else : ?>
+                                <?php foreach ($tickets as $ticket) :
+                                    $buyer          = self::buyer_of($ticket);
+                                    $buyer_name     = $buyer['name'];
+                                    $buyer_email    = $buyer['email'];
+                                    $has_designated = !empty($ticket->designated_attendee_name);
+                                    $effective      = self::row_attendee($ticket);
+                                    $differs        = self::attendee_differs($ticket, $effective);
+                                    $order          = ($ticket->order_id && function_exists('wc_get_order')) ? wc_get_order($ticket->order_id) : false;
+                                    if (!($order instanceof \WC_Order)) {
+                                        $order = false;
+                                    }
+                                    $phone          = self::row_phone($ticket, $order);
+                                    $order_url      = $order ? $order->get_edit_order_url() : '';
+                                    $order_status   = $order ? $order->get_status() : '';
+                                    $ticket_type    = $ticket->ticket_type ?: __('Ticket', 'gps-courses');
+
+                                    if ('cancelled' === $ticket->status) {
+                                        $pill = ['is-bad', __('Cancelled', 'gps-courses')];
+                                    } elseif (!empty($ticket->gps_checked_in)) {
+                                        $pill = ['is-ok', __('Checked in', 'gps-courses')];
+                                    } else {
+                                        $pill = ['is-info', __('Valid', 'gps-courses')];
+                                    }
+                                ?>
+                                <tr data-ticket-id="<?php echo (int) $ticket->id; ?>">
+                                    <td class="gps-pt-attendee gps-attendee-cell">
+                                        <span class="gps-pt-name gps-attendee-name"><?php echo esc_html($effective->name ?: '—'); ?></span>
+                                        <span class="gps-pt-sub gps-pt-contact">
+                                            <span class="gps-attendee-email"><?php echo esc_html($effective->email); ?></span><?php if ($phone) : ?><span class="gps-pt-phone"> · <a href="tel:<?php echo esc_attr(preg_replace('/[^0-9+]/', '', $phone)); ?>"><?php echo esc_html($phone); ?></a></span><?php endif; ?>
+                                        </span>
+                                        <span class="gps-pt-boughtby"<?php echo $differs ? '' : ' hidden'; ?>><?php
+                                            /* translators: %s: buyer name */
+                                            echo esc_html(sprintf(__('Bought by %s', 'gps-courses'), $buyer_name ?: $buyer_email));
+                                        ?></span>
+                                    </td>
+                                    <td>
+                                        <span class="gps-pt-strong"><?php echo esc_html($ticket_type); ?></span>
+                                        <span class="gps-pt-sub gps-pt-code"><?php echo esc_html($ticket->ticket_code); ?></span>
+                                    </td>
+                                    <td>
+                                        <?php if ($ticket->order_id && $order_url) : ?>
+                                            <a class="gps-pt-strong" href="<?php echo esc_url($order_url); ?>">#<?php echo (int) $ticket->order_id; ?></a>
+                                        <?php elseif ($ticket->order_id) : ?>
+                                            <span class="gps-pt-strong">#<?php echo (int) $ticket->order_id; ?></span>
+                                        <?php else : ?>
+                                            <span class="gps-pt-strong">—</span>
+                                        <?php endif; ?>
+                                        <span class="gps-pt-sub"><?php echo esc_html(date_i18n($datetime_format, strtotime($ticket->created_at))); ?></span>
+                                    </td>
+                                    <td>
+                                        <span class="gps-pt-pill <?php echo esc_attr($pill[0]); ?>"><?php echo esc_html($pill[1]); ?></span>
+                                        <?php if ($order_status && 'completed' !== $order_status) : ?>
+                                            <span class="gps-pt-sub gps-pt-orderstatus"><?php
+                                                /* translators: %s: WooCommerce order status */
+                                                echo esc_html(sprintf(__('Order: %s', 'gps-courses'), isset($order_labels[$order_status]) ? $order_labels[$order_status] : ucfirst($order_status)));
+                                            ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="gps-pt-col-actions">
+                                        <div class="gps-pt-actions">
+                                            <button type="button" class="gps-pt-action gps-assign-attendee-btn" aria-haspopup="dialog"
+                                                    data-ticket-id="<?php echo (int) $ticket->id; ?>"
+                                                    data-ticket-label="<?php echo esc_attr($ticket_type . ' · ' . $ticket->ticket_code); ?>"
+                                                    data-buyer-name="<?php echo esc_attr($buyer_name); ?>"
+                                                    data-buyer-email="<?php echo esc_attr($buyer_email); ?>"
+                                                    data-designated-name="<?php echo esc_attr($ticket->designated_attendee_name ?? ''); ?>"
+                                                    data-designated-email="<?php echo esc_attr($ticket->designated_attendee_email ?? ''); ?>"
+                                                    data-has-designated="<?php echo $has_designated ? '1' : '0'; ?>"><?php esc_html_e('Change attendee', 'gps-courses'); ?><span class="screen-reader-text"> — <?php echo esc_html($ticket->ticket_code); ?></span></button>
+
+                                            <form method="post" class="gps-pt-resend" data-gps-confirm="<?php esc_attr_e('Send ticket email to this customer?', 'gps-courses'); ?>">
+                                                <input type="hidden" name="gps_resend_email" value="<?php echo (int) $ticket->id; ?>">
+                                                <?php wp_nonce_field('gps_resend_email_' . $ticket->id, 'gps_resend_nonce'); ?>
+                                                <button type="submit" class="gps-pt-action"><?php esc_html_e('Resend ticket', 'gps-courses'); ?><span class="screen-reader-text"> — <?php echo esc_html($ticket->ticket_code); ?></span></button>
+                                            </form>
+
+                                            <?php if (!empty($ticket->qr_code_path)) : ?>
+                                                <a href="<?php echo esc_url(QRCodeGenerator::get_qr_code_url($ticket->qr_code_path)); ?>" target="_blank" rel="noopener" class="gps-pt-action"><?php esc_html_e('QR', 'gps-courses'); ?><span class="screen-reader-text"> <?php
+                                                    /* translators: %s: ticket code */
+                                                    echo esc_html(sprintf(__('code of %s (opens in a new tab)', 'gps-courses'), $ticket->ticket_code));
+                                                ?></span></a>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <nav class="gps-pt-pager" aria-label="<?php esc_attr_e('Ticket pages', 'gps-courses'); ?>">
+                        <span><?php
+                            /* translators: 1: first row, 2: last row, 3: total rows */
+                            echo esc_html(sprintf(__('Showing %1$s–%2$s of %3$s', 'gps-courses'), number_format_i18n($first), number_format_i18n($last), number_format_i18n($page['total'])));
+                        ?></span>
+                        <?php if ($pages > 1) : ?>
+                            <span class="gps-pt-pager__links">
+                                <?php if ($paged > 1) : ?>
+                                    <a href="<?php echo esc_url(self::list_url($filters + ['paged' => $paged - 1])); ?>" rel="prev"><?php esc_html_e('Previous', 'gps-courses'); ?></a>
+                                <?php endif; ?>
+                                <span class="gps-pt-pager__of"><?php
+                                    /* translators: 1: current page, 2: number of pages */
+                                    echo esc_html(sprintf(__('Page %1$s of %2$s', 'gps-courses'), number_format_i18n($paged), number_format_i18n($pages)));
+                                ?></span>
+                                <?php if ($paged < $pages) : ?>
+                                    <a href="<?php echo esc_url(self::list_url($filters + ['paged' => $paged + 1])); ?>" rel="next"><?php esc_html_e('Next', 'gps-courses'); ?></a>
+                                <?php endif; ?>
+                            </span>
+                        <?php endif; ?>
+                    </nav>
+                </section>
             </div>
 
-            <!-- Tickets Table -->
-            <table class="wp-list-table widefat fixed striped">
-                <thead>
-                    <tr>
-                        <th><?php _e('Ticket Code', 'gps-courses'); ?></th>
-                        <th><?php _e('Event', 'gps-courses'); ?></th>
-                        <th><?php _e('Ticket Type', 'gps-courses'); ?></th>
-                        <th><?php _e('Buyer', 'gps-courses'); ?></th>
-                        <th><?php _e('Attendee', 'gps-courses'); ?></th>
-                        <th><?php _e('Phone', 'gps-courses'); ?></th>
-                        <th><?php _e('Order ID', 'gps-courses'); ?></th>
-                        <th><?php _e('Purchase Date', 'gps-courses'); ?></th>
-                        <th><?php _e('Status', 'gps-courses'); ?></th>
-                        <th><?php _e('Actions', 'gps-courses'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($tickets)): ?>
-                        <tr>
-                            <td colspan="10" style="text-align: center; padding: 40px;">
-                                <p style="color: #666;"><?php _e('No tickets found.', 'gps-courses'); ?></p>
-                            </td>
-                        </tr>
-                    <?php else: ?>
-                        <?php foreach ($tickets as $ticket):
-                            $buyer_name = $ticket->attendee_name ?: $ticket->display_name;
-                            $buyer_email = $ticket->attendee_email ?: $ticket->user_email;
-                            $has_designated = !empty($ticket->designated_attendee_name);
-                            $effective = self::get_effective_attendee($ticket);
-                        ?>
-                            <tr data-ticket-id="<?php echo $ticket->id; ?>">
-                                <td>
-                                    <strong><?php echo esc_html($ticket->ticket_code); ?></strong>
-                                </td>
-                                <td>
-                                    <a href="<?php echo get_edit_post_link($ticket->event_id); ?>">
-                                        <?php echo esc_html($ticket->event_title); ?>
-                                    </a>
-                                </td>
-                                <td>
-                                    <?php echo esc_html($ticket->ticket_type ?: '—'); ?>
-                                </td>
-                                <td>
-                                    <span class="gps-buyer-name"><?php echo esc_html($buyer_name); ?></span>
-                                    <br><small class="gps-buyer-email" style="color: #666;"><?php echo esc_html($buyer_email); ?></small>
-                                </td>
-                                <td class="gps-attendee-cell">
-                                    <?php if ($has_designated): ?>
-                                        <span class="gps-designated-badge"><?php _e('Designated', 'gps-courses'); ?></span><br>
-                                        <span class="gps-attendee-name"><?php echo esc_html($ticket->designated_attendee_name); ?></span>
-                                        <br><small class="gps-attendee-email" style="color: #666;"><?php echo esc_html($ticket->designated_attendee_email); ?></small>
-                                    <?php else: ?>
-                                        <span class="gps-same-as-buyer"><?php _e('= Buyer', 'gps-courses'); ?></span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php
-                                    $attendee_phone = self::get_attendee_phone($ticket);
-                                    if ($attendee_phone):
-                                    ?>
-                                        <a href="tel:<?php echo esc_attr(preg_replace('/[^0-9+]/', '', $attendee_phone)); ?>"><?php echo esc_html($attendee_phone); ?></a>
-                                    <?php else: ?>
-                                        <span style="color: #999;">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php if ($ticket->order_id): ?>
-                                        <a href="<?php echo admin_url('post.php?post=' . $ticket->order_id . '&action=edit'); ?>">
-                                            #<?php echo $ticket->order_id; ?>
-                                        </a>
-                                    <?php else: ?>
-                                        —
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php echo date_i18n(get_option('date_format') . ' ' . get_option('time_format'), strtotime($ticket->created_at)); ?>
-                                </td>
-                                <td>
-                                    <?php
-                                    $order = wc_get_order($ticket->order_id);
-                                    $order_status = $order ? $order->get_status() : 'unknown';
-
-                                    $status_map = [
-                                        'completed' => ['label' => 'Valid', 'color' => '#46b450'],
-                                        'processing' => ['label' => 'Processing', 'color' => '#f0b849'],
-                                        'pending' => ['label' => 'Pending', 'color' => '#999'],
-                                        'on-hold' => ['label' => 'On Hold', 'color' => '#f0b849'],
-                                        'cancelled' => ['label' => 'Cancelled', 'color' => '#d63638'],
-                                        'refunded' => ['label' => 'Refunded', 'color' => '#d63638'],
-                                        'failed' => ['label' => 'Failed', 'color' => '#d63638'],
-                                    ];
-
-                                    if ($ticket->status === 'used') {
-                                        $status_display = ['label' => 'Used', 'color' => '#999'];
-                                    } else {
-                                        $status_display = $status_map[$order_status] ?? ['label' => ucfirst($order_status), 'color' => '#646970'];
-                                    }
-                                    ?>
-                                    <span style="color: <?php echo esc_attr($status_display['color']); ?>; font-weight: 600;">
-                                        <?php echo esc_html($status_display['label']); ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <!-- Assign Attendee Button -->
-                                    <button type="button" class="button button-small gps-assign-attendee-btn"
-                                            data-ticket-id="<?php echo $ticket->id; ?>"
-                                            data-buyer-name="<?php echo esc_attr($buyer_name); ?>"
-                                            data-buyer-email="<?php echo esc_attr($buyer_email); ?>"
-                                            data-designated-name="<?php echo esc_attr($ticket->designated_attendee_name ?? ''); ?>"
-                                            data-designated-email="<?php echo esc_attr($ticket->designated_attendee_email ?? ''); ?>"
-                                            data-has-designated="<?php echo $has_designated ? '1' : '0'; ?>">
-                                        <span class="dashicons dashicons-groups" style="font-size: 14px; margin-top: 3px;"></span>
-                                        <?php echo $has_designated ? __('Edit Attendee', 'gps-courses') : __('Assign Attendee', 'gps-courses'); ?>
-                                    </button>
-
-                                    <!-- Resend Email Button -->
-                                    <form method="post" style="display: inline;">
-                                        <input type="hidden" name="gps_resend_email" value="<?php echo $ticket->id; ?>">
-                                        <?php wp_nonce_field('gps_resend_email_' . $ticket->id, 'gps_resend_nonce'); ?>
-                                        <button type="submit" class="button button-small"
-                                                onclick="return confirm('<?php esc_attr_e('Send ticket email to this customer?', 'gps-courses'); ?>');">
-                                            <span class="dashicons dashicons-email" style="font-size: 14px; margin-top: 3px;"></span>
-                                            <?php _e('Resend Email', 'gps-courses'); ?>
-                                        </button>
-                                    </form>
-
-                                    <!-- View QR Code -->
-                                    <?php if (!empty($ticket->qr_code_path)): ?>
-                                        <?php $qr_url = QRCodeGenerator::get_qr_code_url($ticket->qr_code_path); ?>
-                                        <a href="<?php echo esc_url($qr_url); ?>" target="_blank" class="button button-small">
-                                            <span class="dashicons dashicons-tickets" style="font-size: 14px; margin-top: 3px;"></span>
-                                            <?php _e('QR Code', 'gps-courses'); ?>
-                                        </a>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-
-            <!-- Assign Attendee Modal -->
-            <div id="gps-assign-modal" style="display:none;">
-                <div class="gps-modal-overlay"></div>
-                <div class="gps-modal-content">
-                    <div class="gps-modal-header">
-                        <h2><?php _e('Assign Attendee', 'gps-courses'); ?></h2>
-                        <button class="gps-modal-close" type="button">&times;</button>
+            <!-- Change attendee dialog -->
+            <div id="gps-assign-modal" class="gps-pt-modal" hidden>
+                <div class="gps-modal-overlay" data-gps-close></div>
+                <div class="gps-pt-dialog" role="dialog" aria-modal="true" aria-labelledby="gps-pt-dlg-h" aria-describedby="gps-pt-dlg-sub">
+                    <div class="gps-pt-dialog__head">
+                        <div class="gps-pt-dialog__title">
+                            <h2 id="gps-pt-dlg-h"><?php esc_html_e('Change attendee', 'gps-courses'); ?></h2>
+                            <span id="gps-pt-dlg-sub" class="gps-pt-sub"></span>
+                        </div>
+                        <button type="button" class="gps-pt-dialog__close" data-gps-close aria-label="<?php esc_attr_e('Close', 'gps-courses'); ?>">&times;</button>
                     </div>
-                    <div class="gps-modal-body">
-                        <input type="hidden" id="assign-ticket-id" value="">
 
-                        <div class="gps-buyer-info-box">
-                            <label><?php _e('Buyer (purchaser)', 'gps-courses'); ?></label>
-                            <p id="assign-buyer-info"></p>
+                    <input type="hidden" id="assign-ticket-id" value="">
+
+                    <div class="gps-pt-dialog__error" id="gps-pt-dlg-error" role="alert" hidden></div>
+
+                    <div class="gps-set-field gps-pt-find">
+                        <label for="assign-user-search"><?php esc_html_e('Find an existing account', 'gps-courses'); ?></label>
+                        <input type="search" id="assign-user-search" autocomplete="off" placeholder="<?php esc_attr_e('Name or email', 'gps-courses'); ?>"
+                               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="assign-user-results">
+                        <ul id="assign-user-results" class="gps-pt-results" role="listbox" aria-label="<?php esc_attr_e('Accounts found', 'gps-courses'); ?>" hidden></ul>
+                        <span class="gps-pt-sub" id="assign-user-status" aria-live="polite"></span>
+                    </div>
+
+                    <div class="gps-pt-or" aria-hidden="true"><span><?php esc_html_e('or enter their details', 'gps-courses'); ?></span></div>
+
+                    <div class="gps-pt-dialog__grid">
+                        <div class="gps-set-field">
+                            <label for="assign-attendee-name"><?php esc_html_e('Full name', 'gps-courses'); ?></label>
+                            <input type="text" id="assign-attendee-name" autocomplete="off" required aria-required="true">
                         </div>
-
-                        <div class="gps-field-group">
-                            <label for="assign-attendee-name"><?php _e('Attendee Name', 'gps-courses'); ?> <span style="color: #d63638;">*</span></label>
-                            <input type="text" id="assign-attendee-name" class="widefat" placeholder="<?php esc_attr_e('Full name of the person attending', 'gps-courses'); ?>">
-                        </div>
-
-                        <div class="gps-field-group">
-                            <label for="assign-attendee-email"><?php _e('Attendee Email', 'gps-courses'); ?> <span style="color: #d63638;">*</span></label>
-                            <input type="email" id="assign-attendee-email" class="widefat" placeholder="<?php esc_attr_e('Email for ticket delivery and communications', 'gps-courses'); ?>">
-                        </div>
-
-                        <div class="gps-field-group">
-                            <label>
-                                <input type="checkbox" id="assign-regenerate-qr" checked>
-                                <?php _e('Regenerate QR Code for the attendee', 'gps-courses'); ?>
-                            </label>
-                        </div>
-
-                        <div class="gps-field-group">
-                            <label>
-                                <input type="checkbox" id="assign-send-email" checked>
-                                <?php _e('Send ticket email to the attendee', 'gps-courses'); ?>
-                            </label>
+                        <div class="gps-set-field">
+                            <label for="assign-attendee-email"><?php esc_html_e('Email', 'gps-courses'); ?></label>
+                            <input type="email" id="assign-attendee-email" autocomplete="off" required aria-required="true">
                         </div>
                     </div>
-                    <div class="gps-modal-footer">
-                        <button type="button" class="button gps-modal-close-btn"><?php _e('Cancel', 'gps-courses'); ?></button>
-                        <button type="button" class="button" id="gps-clear-attendee" style="color: #d63638; display: none;">
-                            <?php _e('Remove Attendee', 'gps-courses'); ?>
-                        </button>
-                        <button type="button" class="button button-primary" id="gps-save-attendee">
-                            <?php _e('Save Attendee', 'gps-courses'); ?>
-                        </button>
+
+                    <div class="gps-pt-checks">
+                        <label class="gps-pt-check"><input type="checkbox" id="assign-send-email" checked> <?php esc_html_e('Email the ticket and QR code to the new attendee', 'gps-courses'); ?></label>
+                        <label class="gps-pt-check"><input type="checkbox" id="assign-regenerate-qr" checked> <?php esc_html_e('Make a new QR code image for this ticket', 'gps-courses'); ?></label>
+                    </div>
+
+                    <p class="gps-pt-note"><?php esc_html_e('CE credits and the certificate go to the attendee. The buyer keeps the receipt. An account is created for a new email.', 'gps-courses'); ?></p>
+
+                    <div class="gps-pt-dialog__foot">
+                        <button type="button" class="gps-pt-linkbtn gps-pt-linkbtn--danger" id="gps-clear-attendee" hidden><?php esc_html_e('Give it back to the buyer', 'gps-courses'); ?></button>
+                        <div class="gps-pt-dialog__buttons">
+                            <button type="button" class="gps-set-btn gps-set-btn--secondary gps-pt-btn" data-gps-close><?php esc_html_e('Cancel', 'gps-courses'); ?></button>
+                            <button type="button" class="gps-set-btn gps-set-btn--primary gps-pt-btn" id="gps-save-attendee"><?php esc_html_e('Save attendee', 'gps-courses'); ?></button>
+                        </div>
                     </div>
                 </div>
             </div>
-
-            <style>
-                .wp-list-table th { font-weight: 600; }
-                .wp-list-table td { vertical-align: middle; }
-                .wp-list-table .button-small { margin: 2px; }
-
-                .gps-designated-badge {
-                    display: inline-block;
-                    background: #e8f0fe;
-                    color: #0B52AC;
-                    padding: 1px 8px;
-                    border-radius: 3px;
-                    font-size: 11px;
-                    font-weight: 600;
-                    margin-bottom: 2px;
-                }
-                .gps-same-as-buyer {
-                    color: #999;
-                    font-style: italic;
-                    font-size: 13px;
-                }
-
-                /* Modal */
-                #gps-assign-modal {
-                    position: fixed;
-                    top: 0; left: 0; right: 0; bottom: 0;
-                    z-index: 100000;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-                .gps-modal-overlay {
-                    position: absolute;
-                    top: 0; left: 0; right: 0; bottom: 0;
-                    background: rgba(0,0,0,0.5);
-                }
-                .gps-modal-content {
-                    position: relative;
-                    background: #fff;
-                    border-radius: 8px;
-                    width: 500px;
-                    max-width: 90%;
-                    box-shadow: 0 4px 20px rgba(0,0,0,0.2);
-                }
-                .gps-modal-header {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    padding: 16px 20px;
-                    border-bottom: 1px solid #ddd;
-                }
-                .gps-modal-header h2 { margin: 0; font-size: 18px; }
-                .gps-modal-close {
-                    background: none; border: none;
-                    font-size: 24px; cursor: pointer; color: #666;
-                    padding: 0; line-height: 1;
-                }
-                .gps-modal-body { padding: 20px; }
-                .gps-modal-footer {
-                    padding: 16px 20px;
-                    border-top: 1px solid #ddd;
-                    text-align: right;
-                    display: flex;
-                    justify-content: flex-end;
-                    gap: 8px;
-                }
-                .gps-field-group { margin-bottom: 16px; }
-                .gps-field-group label { display: block; margin-bottom: 4px; font-weight: 600; }
-                .gps-buyer-info-box {
-                    background: #f0f0f1;
-                    padding: 12px;
-                    border-radius: 4px;
-                    margin-bottom: 16px;
-                }
-                .gps-buyer-info-box label { font-weight: 600; color: #666; margin-bottom: 4px; display: block; }
-                .gps-buyer-info-box p { margin: 0; }
-            </style>
         </div>
         <?php
     }
