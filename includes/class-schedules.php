@@ -11,7 +11,7 @@ class Schedules {
 
     public static function init() {
         add_action('init', [__CLASS__, 'register_cpt']);
-        add_action('admin_init', [__CLASS__, 'register_metaboxes']);
+        add_action('edit_form_after_title', [__CLASS__, 'edit_screen']);
         add_action('save_post_gps_schedule', [__CLASS__, 'save_schedule_meta']);
         add_action('admin_enqueue_scripts', [__CLASS__, 'enqueue_admin_assets']);
 
@@ -85,54 +85,68 @@ class Schedules {
     }
 
     /**
-     * Enqueue admin assets
+     * Enqueue admin assets (agenda edit screen only)
      */
     public static function enqueue_admin_assets($hook) {
-        global $post_type;
-
-        if (('post.php' === $hook || 'post-new.php' === $hook) && 'gps_schedule' === $post_type) {
-            wp_enqueue_style('gps-schedule-admin', plugin_dir_url(dirname(__FILE__)) . 'assets/css/schedule-admin.css', [], '1.0.0');
-            wp_enqueue_script('gps-schedule-admin', plugin_dir_url(dirname(__FILE__)) . 'assets/js/schedule-admin.js', ['jquery', 'jquery-ui-sortable'], '1.0.9', true);
-
-            wp_localize_script('gps-schedule-admin', 'gpsSchedule', [
-                'addTopic'      => __('Add Topic', 'gps-courses'),
-                'removeTopic'   => __('Remove Topic', 'gps-courses'),
-                'topicName'     => __('Topic Name', 'gps-courses'),
-                'startTime'     => __('Start Time', 'gps-courses'),
-                'endTime'       => __('End Time', 'gps-courses'),
-                'speaker'       => __('Speaker', 'gps-courses'),
-                'location'      => __('Location', 'gps-courses'),
-                'description'   => __('Description', 'gps-courses'),
-                'confirmDelete' => __('Are you sure you want to remove this topic?', 'gps-courses'),
-            ]);
+        if (!in_array($hook, ['post.php', 'post-new.php'], true) || !CPT_Editors::is_screen('gps_schedule')) {
+            return;
         }
+        CPT_Editors::enqueue_shell('gps_schedule');
+
+        // Description editors are started on demand (wp.editor.initialize), so
+        // the editor scripts are always loaded, even with no topic yet
+        wp_enqueue_editor();
+
+        $css = GPSC_PATH . 'assets/css/admin-agenda-editor.css';
+        $js  = GPSC_PATH . 'assets/js/admin-agenda-editor.js';
+        wp_enqueue_style('gps-agenda-editor', GPSC_URL . 'assets/css/admin-agenda-editor.css', ['gps-cpt-editor'], file_exists($css) ? (string) filemtime($css) : GPSC_VERSION);
+        wp_enqueue_script('gps-agenda-editor', GPSC_URL . 'assets/js/admin-agenda-editor.js', ['jquery', 'post', 'editor'], file_exists($js) ? (string) filemtime($js) : GPSC_VERSION, true);
+        wp_localize_script('gps-agenda-editor', 'gpsAgenda', [
+            'i18n' => [
+                'topic'         => __('Topic %d', 'gps-courses'),
+                'addSpeaker'    => __('+ Speaker', 'gps-courses'),
+                'pickSpeaker'   => __('Add a speaker', 'gps-courses'),
+                'chooseSpeaker' => __('Choose a speaker…', 'gps-courses'),
+                'noSpeakers'    => __('None yet', 'gps-courses'),
+                'removeSpeaker' => __('Remove %s', 'gps-courses'),
+                'speakerAdded'  => __('%s added', 'gps-courses'),
+                'speakerGone'   => __('%s removed', 'gps-courses'),
+                'confirmDelete' => __('Are you sure you want to remove this topic?', 'gps-courses'),
+                'moved'         => __('Topic moved to position %d', 'gps-courses'),
+                'removed'       => __('Topic removed', 'gps-courses'),
+                'added'         => __('Topic added', 'gps-courses'),
+                'hasText'       => __('added', 'gps-courses'),
+                'empty'         => __('No topics yet. Add the first one below.', 'gps-courses'),
+            ],
+        ]);
     }
 
     /**
-     * Register metaboxes
+     * The agenda editor, printed under the title (edit_form_after_title, inside
+     * form#post) in the GPS admin look, in place of the "Schedule
+     * Configuration" box. Same posted fields (gps_schedule_nonce first,
+     * gps_event_id, gps_schedule_date, gps_tab_label, gps_topics[i][...]) and
+     * the same save handler (save_schedule_meta). admin-cpt-editor.js moves the
+     * post title and the Publish / Update buttons into the cards;
+     * admin-agenda-editor.js shows speakers as chips over the real multi-select
+     * and starts each description editor when its <details> is first opened.
      */
-    public static function register_metaboxes() {
-        add_meta_box(
-            'gps_schedule_meta',
-            __('Schedule Configuration', 'gps-courses'),
-            [__CLASS__, 'render_schedule_meta'],
-            'gps_schedule',
-            'normal',
-            'high'
-        );
-    }
+    public static function edit_screen($post) {
+        if (!($post instanceof \WP_Post) || 'gps_schedule' !== $post->post_type) {
+            return;
+        }
 
-    /**
-     * Render schedule metabox
-     */
-    public static function render_schedule_meta($post) {
         wp_nonce_field('gps_schedule_meta', 'gps_schedule_nonce');
 
-        $event_id = (int) get_post_meta($post->ID, '_gps_event_id', true);
-        $schedule_date = get_post_meta($post->ID, '_gps_schedule_date', true);
-        $tab_label = get_post_meta($post->ID, '_gps_tab_label', true);
-        $topics_json = get_post_meta($post->ID, '_gps_schedule_topics', true);
+        $id = (int) $post->ID;
+        $event_id = (int) get_post_meta($id, '_gps_event_id', true);
+        $schedule_date = get_post_meta($id, '_gps_schedule_date', true);
+        $tab_label = get_post_meta($id, '_gps_tab_label', true);
+        $topics_json = get_post_meta($id, '_gps_schedule_topics', true);
         $topics = !empty($topics_json) ? json_decode($topics_json, true) : [];
+        if (!is_array($topics)) {
+            $topics = [];
+        }
 
         // All courses (any non-trashed status) plus the linked one
         $course_options = course_select_options($event_id);
@@ -146,89 +160,107 @@ class Schedules {
             'order'       => 'ASC'
         ]);
 
+        // Other days of the same course
+        $others = [];
+        if ($event_id) {
+            $others = get_posts([
+                'post_type'   => 'gps_schedule',
+                'numberposts' => 30,
+                'post_status' => ['publish', 'draft', 'pending', 'future', 'private'],
+                'post__not_in' => [$id],
+                'meta_key'    => '_gps_event_id',
+                'meta_value'  => $event_id,
+            ]);
+            usort($others, function ($a, $b) {
+                return strcmp((string) get_post_meta($a->ID, '_gps_schedule_date', true), (string) get_post_meta($b->ID, '_gps_schedule_date', true));
+            });
+        }
+        $others_html = '';
+        if ($others) {
+            $links = [];
+            foreach ($others as $o) {
+                $label = (string) get_post_meta($o->ID, '_gps_tab_label', true);
+                $label = '' !== $label ? $label : get_the_title($o->ID);
+                $links[] = '<a href="' . esc_url(get_edit_post_link($o->ID)) . '">' . esc_html($label) . '</a>';
+            }
+            $others_html = esc_html__('Other days of this course:', 'gps-courses') . ' ' . implode(', ', $links);
+        }
+
+        CPT_Editors::open($post, [
+            'back_url'   => admin_url('edit.php?post_type=gps_schedule'),
+            'back_label' => __('All agendas', 'gps-courses'),
+            'fallback'   => __('New agenda', 'gps-courses'),
+            'lead'       => esc_html__('Shown on the course page under "Agenda", one tab per day.', 'gps-courses'),
+        ]);
         ?>
-        <div class="gps-schedule-builder">
-            <div class="gps-schedule-header">
-                <div class="gps-schedule-field">
-                    <label for="gps_event_id">
-                        <span class="required">*</span> <?php _e('Course', 'gps-courses'); ?>
-                        <span class="tooltip" title="<?php esc_attr_e('Select the course this agenda belongs to', 'gps-courses'); ?>">?</span>
-                    </label>
-                    <select name="gps_event_id" id="gps_event_id" required>
-                        <option value=""><?php _e('— Select Course —', 'gps-courses'); ?></option>
-                        <?php foreach ($course_options as $course_id => $course_label): ?>
-                            <option value="<?php echo (int) $course_id; ?>" <?php selected($event_id, $course_id); ?>>
-                                <?php echo esc_html($course_label); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
+                    <section class="gps-set-card gps-ce-card" aria-labelledby="gps-ag-day-h">
+                        <h2 class="screen-reader-text" id="gps-ag-day-h"><?php esc_html_e('Day', 'gps-courses'); ?></h2>
+                        <div class="gps-ce-grid gps-ce-grid--3">
+                            <div class="gps-set-field gps-ce-span3 gps-ce-name">
+                                <label for="title"><?php esc_html_e('Name', 'gps-courses'); ?></label>
+                                <div class="gps-ce-name__slot" data-gps-title-slot></div>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_event_id"><?php esc_html_e('Course', 'gps-courses'); ?> <span class="gps-ce-req" aria-hidden="true">*</span></label>
+                                <select name="gps_event_id" id="gps_event_id" required aria-describedby="gps_event_id-help">
+                                    <option value=""><?php _e('— Select Course —', 'gps-courses'); ?></option>
+                                    <?php foreach ($course_options as $course_id => $course_label): ?>
+                                        <option value="<?php echo (int) $course_id; ?>" <?php selected($event_id, $course_id); ?>>
+                                            <?php echo esc_html($course_label); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <p class="gps-set-help" id="gps_event_id-help"><?php esc_html_e('The course this agenda belongs to.', 'gps-courses'); ?></p>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_schedule_date"><?php esc_html_e('Date', 'gps-courses'); ?> <span class="gps-ce-req" aria-hidden="true">*</span></label>
+                                <input type="date" name="gps_schedule_date" id="gps_schedule_date"
+                                       value="<?php echo esc_attr($schedule_date); ?>" required>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_tab_label"><?php esc_html_e('Tab label', 'gps-courses'); ?></label>
+                                <input type="text" name="gps_tab_label" id="gps_tab_label"
+                                       value="<?php echo esc_attr($tab_label); ?>"
+                                       placeholder="<?php esc_attr_e('e.g., Day 1', 'gps-courses'); ?>" aria-describedby="gps_tab_label-help">
+                                <p class="gps-set-help" id="gps_tab_label-help"><?php esc_html_e('Short tab name. Empty uses the full name.', 'gps-courses'); ?></p>
+                            </div>
+                        </div>
+                    </section>
 
-                <div class="gps-schedule-field">
-                    <label for="gps_schedule_date">
-                        <span class="required">*</span> <?php _e('Schedule Date', 'gps-courses'); ?>
-                        <span class="tooltip" title="<?php esc_attr_e('Select the date for this schedule', 'gps-courses'); ?>">?</span>
-                    </label>
-                    <input type="date" name="gps_schedule_date" id="gps_schedule_date"
-                           value="<?php echo esc_attr($schedule_date); ?>" required>
-                </div>
+                    <section class="gps-set-card gps-ce-card gps-ag-card" aria-labelledby="gps-ag-h">
+                        <div class="gps-ag-card__head">
+                            <h2 id="gps-ag-h"><?php esc_html_e('Schedule', 'gps-courses'); ?></h2>
+                            <span class="gps-ce-muted gps-ag-hint" data-gps-js-only hidden><?php esc_html_e('Use the arrows to reorder', 'gps-courses'); ?></span>
+                        </div>
 
-                <div class="gps-schedule-field">
-                    <label for="gps_tab_label">
-                        <?php _e('Tab Label', 'gps-courses'); ?>
-                        <span class="tooltip" title="<?php esc_attr_e('Short label for the tab (e.g., Day 1). Leave empty to use the full title.', 'gps-courses'); ?>">?</span>
-                    </label>
-                    <input type="text" name="gps_tab_label" id="gps_tab_label"
-                           value="<?php echo esc_attr($tab_label); ?>"
-                           placeholder="<?php esc_attr_e('e.g., Day 1', 'gps-courses'); ?>"
-                           style="max-width: 200px;">
-                </div>
-            </div>
+                        <div id="gps-topics-container" class="gps-ag-list">
+                            <?php foreach ($topics as $index => $topic) : ?>
+                                <?php self::render_topic_row($index, is_array($topic) ? $topic : [], $speakers); ?>
+                            <?php endforeach; ?>
+                        </div>
+                        <p class="gps-ag-empty" data-gps-empty<?php echo $topics ? ' hidden' : ''; ?>><?php esc_html_e('No topics yet.', 'gps-courses'); ?></p>
 
-            <div class="gps-schedule-topics-section">
-                <div class="section-header">
-                    <h3>
-                        <?php _e('Schedule Topics', 'gps-courses'); ?>
-                        <span class="tooltip" title="<?php esc_attr_e('Add topics/sessions for this schedule. Drag to reorder.', 'gps-courses'); ?>">?</span>
-                    </h3>
-                </div>
+                        <button type="button" id="gps-add-topic" class="gps-ag-add" data-gps-js-only hidden>
+                            <span aria-hidden="true">+</span> <?php esc_html_e('Add topic', 'gps-courses'); ?>
+                        </button>
+                        <div class="screen-reader-text" role="status" aria-live="polite" data-gps-live></div>
 
-                <div id="gps-topics-container" class="gps-topics-list">
-                    <?php if (!empty($topics)): ?>
-                        <?php foreach ($topics as $index => $topic): ?>
-                            <?php self::render_topic_item($index, $topic, $speakers); ?>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
-
-                <button type="button" id="gps-add-topic" class="button button-secondary gps-add-topic-btn">
-                    <span class="dashicons dashicons-plus-alt"></span>
-                    <?php _e('Add Schedule Topic', 'gps-courses'); ?>
-                </button>
-            </div>
-
-            <!-- Topic template for JavaScript -->
-            <script type="text/template" id="gps-topic-template">
-                <?php self::render_topic_item('{{INDEX}}', [], $speakers, true); ?>
-            </script>
-
-            <!-- Speaker options template -->
-            <script type="text/template" id="gps-speaker-options">
-                <option value=""><?php _e('— Select Speaker —', 'gps-courses'); ?></option>
-                <?php foreach ($speakers as $speaker): ?>
-                    <option value="<?php echo (int) $speaker->ID; ?>">
-                        <?php echo esc_html($speaker->post_title); ?>
-                    </option>
-                <?php endforeach; ?>
-            </script>
-        </div>
+                        <!-- Topic template for JavaScript -->
+                        <script type="text/template" id="gps-topic-template">
+                            <?php self::render_topic_row('{{INDEX}}', [], $speakers, true); ?>
+                        </script>
+                    </section>
         <?php
+        CPT_Editors::aside($post, [
+            'help' => $others_html,
+        ]);
     }
 
     /**
-     * Render single topic item
+     * Render single topic row (compact: time, topic, speakers, location,
+     * description in a <details>)
      */
-    private static function render_topic_item($index, $topic = [], $speakers = [], $is_template = false) {
+    private static function render_topic_row($index, $topic = [], $speakers = [], $is_template = false) {
         $topic_name = $topic['name'] ?? '';
         $start_time = $topic['start_time'] ?? '';
         $end_time = $topic['end_time'] ?? '';
@@ -239,63 +271,45 @@ class Schedules {
         if (!is_array($speaker_ids)) {
             $speaker_ids = !empty($speaker_ids) ? [$speaker_ids] : [];
         }
+        $k = 'gps-ag-' . esc_attr($index);
+        $editor_id = 'gps_topic_description_' . esc_attr($index);
+        $editor_name = 'gps_topics[' . esc_attr($index) . '][description]';
         ?>
-        <div class="gps-topic-item" data-index="<?php echo esc_attr($index); ?>">
-            <div class="topic-header">
-                <span class="drag-handle dashicons dashicons-menu"></span>
-                <h4 class="topic-title">
-                    <?php echo $is_template ? __('New Schedule Topic', 'gps-courses') : ($topic_name ?: __('New Schedule Topic', 'gps-courses')); ?>
-                </h4>
-                <button type="button" class="toggle-topic dashicons dashicons-arrow-down-alt2"></button>
+        <div class="gps-ag-row" role="group" aria-label="<?php esc_attr_e('Topic', 'gps-courses'); ?>" data-index="<?php echo esc_attr($index); ?>">
+            <div class="gps-ag-row__main">
+                <div class="gps-ag-move" data-gps-js-only hidden>
+                    <button type="button" class="gps-ag-up" aria-label="<?php esc_attr_e('Move topic up', 'gps-courses'); ?>"><span aria-hidden="true">▲</span></button>
+                    <button type="button" class="gps-ag-down" aria-label="<?php esc_attr_e('Move topic down', 'gps-courses'); ?>"><span aria-hidden="true">▼</span></button>
+                </div>
+                <div class="gps-set-field gps-ag-f-time">
+                    <label for="<?php echo $k; ?>-start"><?php esc_html_e('Start', 'gps-courses'); ?></label>
+                    <input type="time" id="<?php echo $k; ?>-start"
+                           name="gps_topics[<?php echo esc_attr($index); ?>][start_time]"
+                           value="<?php echo esc_attr($start_time); ?>">
+                </div>
+                <div class="gps-set-field gps-ag-f-time">
+                    <label for="<?php echo $k; ?>-end"><?php esc_html_e('End', 'gps-courses'); ?></label>
+                    <input type="time" id="<?php echo $k; ?>-end"
+                           name="gps_topics[<?php echo esc_attr($index); ?>][end_time]"
+                           value="<?php echo esc_attr($end_time); ?>">
+                </div>
+                <div class="gps-set-field gps-ag-f-name">
+                    <label for="<?php echo $k; ?>-name"><?php esc_html_e('Topic', 'gps-courses'); ?></label>
+                    <input type="text" id="<?php echo $k; ?>-name"
+                           name="gps_topics[<?php echo esc_attr($index); ?>][name]"
+                           value="<?php echo esc_attr($topic_name); ?>"
+                           placeholder="<?php esc_attr_e('A short, clear title that attendees will understand.', 'gps-courses'); ?>"
+                           class="topic-name-input">
+                </div>
+                <button type="button" class="gps-ag-remove" data-gps-js-only hidden aria-label="<?php esc_attr_e('Remove topic', 'gps-courses'); ?>"><span aria-hidden="true">×</span></button>
             </div>
 
-            <div class="topic-content">
-                <div class="topic-row">
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('Topic Name', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('A short, clear title that attendees will understand', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <input type="text"
-                               name="gps_topics[<?php echo esc_attr($index); ?>][name]"
-                               value="<?php echo esc_attr($topic_name); ?>"
-                               placeholder="<?php esc_attr_e('A short, clear title that attendees will understand.', 'gps-courses'); ?>"
-                               class="topic-name-input widefat">
-                    </div>
-                </div>
-
-                <div class="topic-row topic-row-half">
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('Start Time', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('Topic start time', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <input type="time"
-                               name="gps_topics[<?php echo esc_attr($index); ?>][start_time]"
-                               value="<?php echo esc_attr($start_time); ?>"
-                               class="widefat">
-                    </div>
-
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('End Time', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('Topic end time', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <input type="time"
-                               name="gps_topics[<?php echo esc_attr($index); ?>][end_time]"
-                               value="<?php echo esc_attr($end_time); ?>"
-                               class="widefat">
-                    </div>
-                </div>
-
-                <div class="topic-row topic-row-half">
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('Speaker(s)', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('Select the speakers for this topic', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <select name="gps_topics[<?php echo esc_attr($index); ?>][speakers][]"
-                                class="widefat" multiple style="height: 100px;">
+            <div class="gps-ag-row__meta">
+                <div class="gps-ag-sp" data-gps-sp>
+                    <div class="gps-set-field gps-ag-sp__native" data-gps-sp-native>
+                        <label for="<?php echo $k; ?>-speakers"><?php esc_html_e('Speaker(s)', 'gps-courses'); ?></label>
+                        <select id="<?php echo $k; ?>-speakers" name="gps_topics[<?php echo esc_attr($index); ?>][speakers][]"
+                                class="widefat" multiple size="4">
                             <option value=""><?php _e('— Select Speaker —', 'gps-courses'); ?></option>
                             <?php foreach ($speakers as $speaker): ?>
                                 <option value="<?php echo (int) $speaker->ID; ?>"
@@ -304,74 +318,39 @@ class Schedules {
                                 </option>
                             <?php endforeach; ?>
                         </select>
-                        <small class="description"><?php _e('Hold Ctrl/Cmd to select multiple speakers', 'gps-courses'); ?></small>
-                    </div>
-
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('Location', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('Enter the room or location for this session', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <input type="text"
-                               name="gps_topics[<?php echo esc_attr($index); ?>][location]"
-                               value="<?php echo esc_attr($location); ?>"
-                               placeholder="<?php esc_attr_e('e.g., Main Hall, Room 101', 'gps-courses'); ?>"
-                               class="widefat">
+                        <p class="gps-set-help"><?php esc_html_e('Hold Ctrl/Cmd to select multiple speakers', 'gps-courses'); ?></p>
                     </div>
                 </div>
 
-                <div class="topic-row">
-                    <div class="topic-field">
-                        <label>
-                            <?php _e('Description', 'gps-courses'); ?>
-                            <span class="tooltip" title="<?php esc_attr_e('Optional description for this topic. Supports formatting, lists, and line breaks.', 'gps-courses'); ?>">?</span>
-                        </label>
-                        <?php
-                        $editor_id = 'gps_topic_description_' . esc_attr($index);
-                        $editor_name = 'gps_topics[' . esc_attr($index) . '][description]';
+                <div class="gps-set-field gps-ag-loc">
+                    <label for="<?php echo $k; ?>-loc"><?php esc_html_e('Location', 'gps-courses'); ?></label>
+                    <input type="text" id="<?php echo $k; ?>-loc"
+                           name="gps_topics[<?php echo esc_attr($index); ?>][location]"
+                           value="<?php echo esc_attr($location); ?>"
+                           placeholder="<?php esc_attr_e('e.g., Main Hall, Room 101', 'gps-courses'); ?>">
+                </div>
 
-                        // For template, disable TinyMCE to prevent initialization errors
-                        if ($is_template) {
-                            wp_editor($description, $editor_id, [
-                                'textarea_name' => $editor_name,
-                                'textarea_rows' => 5,
-                                'media_buttons' => false,
-                                'teeny' => false,
-                                'quicktags' => false,
-                                'tinymce' => false, // Disable TinyMCE for template
-                            ]);
-                        } else {
-                            wp_editor($description, $editor_id, [
-                                'textarea_name' => $editor_name,
-                                'textarea_rows' => 5,
-                                'media_buttons' => false,
-                                'teeny' => false,
-                                'quicktags' => true,
-                                'tinymce' => [
-                                    'toolbar1' => 'bold,italic,bullist,numlist,link,unlink',
-                                    'toolbar2' => '',
-                                    'wpautop' => true,
-                                    'forced_root_block' => 'p',
-                                    'force_p_newlines' => true,
-                                    'force_br_newlines' => false,
-                                    'convert_newlines_to_brs' => false,
-                                    'remove_linebreaks' => false,
-                                    'keep_styles' => true,
-                                    'valid_elements' => '*[*]',
-                                    'extended_valid_elements' => 'ul[*],ol[*],li[*],p[*],strong,em,a[href|target],br',
-                                ],
-                            ]);
-                        }
+                <details class="gps-ag-desc" data-gps-desc<?php echo '' !== trim((string) $description) ? ' data-has-text="1"' : ''; ?>>
+                    <summary>
+                        <span><?php esc_html_e('Description', 'gps-courses'); ?></span>
+                        <span class="gps-ag-desc__tag" data-gps-desc-tag<?php echo '' !== trim((string) $description) ? '' : ' hidden'; ?>><?php esc_html_e('added', 'gps-courses'); ?></span>
+                    </summary>
+                    <div class="gps-ag-desc__body">
+                        <?php
+                        // A plain textarea first: the editor is started when this
+                        // <details> is opened (hidden TinyMCE does not start well).
+                        // Never opened: the stored text is posted as it is.
+                        wp_editor(format_for_editor((string) $description), $editor_id, [
+                            'textarea_name' => $editor_name,
+                            'textarea_rows' => 6,
+                            'media_buttons' => false,
+                            'teeny'         => false,
+                            'quicktags'     => false,
+                            'tinymce'       => false,
+                        ]);
                         ?>
                     </div>
-                </div>
-
-                <div class="topic-actions">
-                    <button type="button" class="button button-link-delete remove-topic">
-                        <span class="dashicons dashicons-trash"></span>
-                        <?php _e('Remove Topic', 'gps-courses'); ?>
-                    </button>
-                </div>
+                </details>
             </div>
         </div>
         <?php
