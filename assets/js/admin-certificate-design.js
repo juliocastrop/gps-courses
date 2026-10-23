@@ -127,13 +127,11 @@ jQuery(function ($) {
         }
 
         if (certificateType === 'seminar') {
-            // CE Credits box
-            html += '<div style="text-align: center; margin: 15px 0;">';
-            html += '<div style="background: ' + secondaryColor + '; color: white; padding: 8px 25px; display: inline-block; border-radius: 4px; font-weight: bold; font-size: 15px;">24 CE Credits Earned</div>';
-            html += '</div>';
-
-            // Period dates
-            html += '<div style="text-align: center; margin: 12px 0; font-size: 14px; font-weight: bold; color: ' + dateColor + ';">January 1, 2025 - June 30, 2025</div>';
+            // Same slots as the course certificate: period, program, sessions and CE
+            html += '<div style="text-align: center; margin: 8px 0; font-size: 12px; color: ' + dateColor + ';">January \u2013 June ' + new Date().getFullYear() + '</div>';
+            html += '<div style="text-align: center; margin: 8px 0; font-size: 10px; color: #999;">Program</div>';
+            html += '<div style="text-align: center; margin: 3px 0; font-size: 16px; font-weight: bold; color: ' + primaryColor + ';">GPS Monthly Seminars ' + new Date().getFullYear() + '</div>';
+            html += '<div style="text-align: center; margin: 8px 0; font-size: 12px; font-weight: bold; color: ' + secondaryColor + ';">5 sessions attended \u00b7 10 CE Credit Hours</div>';
         } else {
             // Event date
             html += '<div style="text-align: center; margin: 8px 0; font-size: 12px; color: ' + dateColor + ';">March 6-7, 2026</div>';
@@ -179,20 +177,18 @@ jQuery(function ($) {
             html += '</div>';
         }
 
-        // Program name (for seminars)
-        if (certificateType === 'seminar') {
-            html += '<div style="text-align: center; margin: 4px 0; font-size: 10px; font-weight: bold; color: ' + primaryColor + ';">GPS Monthly Seminars Program</div>';
-        }
-
-        // QR Code placeholder (bottom right or left)
-        if (settings.enable_qr_code == '1' || settings.enable_qr_code === true) {
+        // QR Code placeholder (bottom right or left). A bi-annual seminar
+        // certificate has no code the validation page knows, so no QR.
+        if (certificateType !== 'seminar' && (settings.enable_qr_code == '1' || settings.enable_qr_code === true)) {
             var qrPosition = settings.qr_code_position === 'bottom-left' ? 'left: 25px;' : 'right: 25px;';
             html += '<div style="position: absolute; bottom: 25px; ' + qrPosition + ' width: 70px; height: 70px; background: #fff; border: 2px solid #ddd; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #999; text-align: center; padding: 5px; box-sizing: border-box;">QR Code</div>';
         }
 
         // PACE section at bottom
         if (settings.show_pace == '1' || settings.show_pace === true) {
-            html += '<div style="position: absolute; bottom: 25px; left: ' + (settings.qr_code_position === 'bottom-left' ? '110px' : '25px') + '; right: ' + (settings.qr_code_position === 'bottom-left' ? '25px' : '110px') + '; background: #f0f5fa; padding: 12px 15px; border-radius: 5px; font-size: 10px; line-height: 1.5; color: #444;">';
+            var qrShown = certificateType !== 'seminar' && (settings.enable_qr_code == '1' || settings.enable_qr_code === true);
+            var qrLeft = qrShown && settings.qr_code_position === 'bottom-left';
+            html += '<div style="position: absolute; bottom: 25px; left: ' + (qrLeft ? '110px' : '25px') + '; right: ' + (qrShown && !qrLeft ? '110px' : '25px') + '; background: #f0f5fa; padding: 12px 15px; border-radius: 5px; font-size: 10px; line-height: 1.5; color: #444;">';
             html += (settings.pace_text || 'GPS Dental Training LLC.<br>Nationally Approved PACE Program Provider for FAGD/MAGD credit.').replace(/\n/g, '<br>');
             html += '</div>';
         }

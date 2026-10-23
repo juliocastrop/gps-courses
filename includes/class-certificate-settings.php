@@ -905,13 +905,13 @@ class Certificate_Settings {
                                 <span class="gps-cd-pdf__label"><?php esc_html_e('Download PDF preview', 'gps-courses'); ?></span>
                             </button>
                         </div>
-                        <div class="gps-cd-stage gps-cd-stage--<?php echo $is_seminar ? 'a4' : 'letter'; ?>">
+                        <div class="gps-cd-stage gps-cd-stage--letter">
                             <div id="<?php echo esc_attr($type); ?>-certificate-preview" class="certificate-preview" role="img" aria-label="<?php echo esc_attr(sprintf(/* translators: %s: certificate type */ __('%s preview', 'gps-courses'), $label)); ?>"></div>
                         </div>
                         <p class="gps-set-help">
                             <?php
                             echo esc_html($is_seminar
-                                ? __('A4, landscape. The preview updates as you type; "Download PDF preview" renders the real PDF with these settings before you save.', 'gps-courses')
+                                ? __('Letter, landscape, same layout as the course certificate. The preview updates as you type; "Download PDF preview" renders the real PDF with these settings before you save.', 'gps-courses')
                                 : __('Letter, landscape. The preview updates as you type; "Download PDF preview" renders the real PDF with these settings before you save.', 'gps-courses'));
                             ?>
                         </p>
@@ -962,9 +962,19 @@ class Certificate_Settings {
                         self::field($fields, 'pace_text', ['title' => __('PACE statement', 'gps-courses'), 'rows' => 8]);
                         echo '<div class="gps-cd-inline">';
                         self::field($fields, 'show_pace', ['label' => __('Show the PACE section', 'gps-courses')]);
-                        self::field($fields, 'enable_qr_code', ['label' => __('Validation QR code', 'gps-courses'), 'description' => null]);
-                        self::field($fields, 'qr_code_position', ['title' => __('QR position', 'gps-courses'), 'inline' => true]);
-                        echo '</div></div>';
+                        if ($is_seminar) {
+                            // The validation page only knows course and session ticket codes:
+                            // no QR on bi-annual seminar certificates. Saved values are kept.
+                            self::keep_hidden($fields, $group, ['enable_qr_code', 'qr_code_position']);
+                        } else {
+                            self::field($fields, 'enable_qr_code', ['label' => __('Validation QR code', 'gps-courses'), 'description' => null]);
+                            self::field($fields, 'qr_code_position', ['title' => __('QR position', 'gps-courses'), 'inline' => true]);
+                        }
+                        echo '</div>';
+                        if ($is_seminar) {
+                            echo '<p class="gps-set-help">' . esc_html__('Seminar certificates show the registration code; QR validation applies to course certificates.', 'gps-courses') . '</p>';
+                        }
+                        echo '</div>';
                         self::card_close();
 
                         // 5. Colors
@@ -1063,6 +1073,27 @@ class Certificate_Settings {
             $args['title'] = $field['title'];
         }
         call_user_func($field['callback'], $args);
+    }
+
+    /**
+     * Fields not shown for this certificate type: posted as hidden inputs with
+     * their saved values, so saving the form leaves them as they were.
+     */
+    protected static function keep_hidden(array $fields, $group, array $ids) {
+        foreach ($ids as $id) {
+            if (!isset($fields[$id]) || isset(self::$placed[$id])) {
+                continue;
+            }
+            self::$placed[$id] = true;
+            $value = 'gps_seminar_certificate_settings' === $group ? self::get_seminar($id) : self::get($id);
+            if (is_bool($value)) {
+                if (!$value) {
+                    continue; // an unchecked checkbox posts nothing
+                }
+                $value = '1';
+            }
+            echo '<input type="hidden" name="' . esc_attr($group . '[' . $id . ']') . '" value="' . esc_attr((string) $value) . '">';
+        }
     }
 
     /**

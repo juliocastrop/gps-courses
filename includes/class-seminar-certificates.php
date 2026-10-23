@@ -60,19 +60,25 @@ class Seminar_Certificates {
             return;
         }
 
+        // Same list look as Course certificates, plus the seminar extras
+        Certificates::enqueue_list_styles();
+
+        $css = GPSC_PATH . 'assets/css/admin-seminar-certificates.css';
+        $js  = GPSC_PATH . 'assets/js/admin-seminar-certificates.js';
+
         wp_enqueue_script(
             'gps-seminar-certificates',
             GPSC_URL . 'assets/js/admin-seminar-certificates.js',
             ['jquery'],
-            GPSC_VERSION,
+            file_exists($js) ? (string) filemtime($js) : GPSC_VERSION,
             true
         );
 
         wp_enqueue_style(
             'gps-seminar-certificates',
             GPSC_URL . 'assets/css/admin-seminar-certificates.css',
-            [],
-            GPSC_VERSION
+            ['gps-certificates'],
+            file_exists($css) ? (string) filemtime($css) : GPSC_VERSION
         );
 
         wp_localize_script('gps-seminar-certificates', 'gpsSeminarCertificates', [
@@ -104,120 +110,108 @@ class Seminar_Certificates {
             'order' => 'DESC',
         ]);
 
+        // The half we are in is the one usually being issued
+        $current_period = ((int) current_time('n')) <= 6 ? 'first_half' : 'second_half';
+        $periods = [
+            'first_half'  => __('Jan – Jun', 'gps-courses'),
+            'second_half' => __('Jul – Dec', 'gps-courses'),
+        ];
+        $kpis = [
+            'stat-total'     => [__('Participants', 'gps-courses'), __('active this half', 'gps-courses'), ''],
+            'stat-eligible'  => [__('Eligible', 'gps-courses'), __('attended at least one session', 'gps-courses'), ''],
+            'stat-generated' => [__('Generated', 'gps-courses'), __('PDF ready', 'gps-courses'), ''],
+            'stat-sent'      => [__('Sent', 'gps-courses'), __('emailed', 'gps-courses'), ' is-ok'],
+        ];
         ?>
-        <div class="wrap" id="gps-seminar-certificates-page">
-            <h1><?php _e('Seminar Certificates', 'gps-courses'); ?></h1>
-            <p class="description">
-                <?php _e('Manage CE credit certificates for GPS Monthly Seminars. Certificates are issued bi-annually (June 30 & December 31) but can be generated manually here.', 'gps-courses'); ?>
-            </p>
+        <div class="wrap gps-cl-wrap" id="gps-seminar-certificates-page">
+            <div id="gps-settings" class="gps-cl gps-cl--seminar">
+                <header class="gps-cl-header">
+                    <div class="gps-cl-header__text">
+                        <h1 class="gps-set-h1"><?php esc_html_e('Seminar certificates', 'gps-courses'); ?></h1>
+                        <p class="gps-cl-lead"><?php esc_html_e('Issued twice a year (June 30 and December 31) for the sessions attended in that half.', 'gps-courses'); ?></p>
+                    </div>
+                    <div class="gps-cl-controls">
+                        <div class="gps-set-field gps-cl-select">
+                            <label for="seminar-selector"><?php esc_html_e('Program', 'gps-courses'); ?></label>
+                            <select id="seminar-selector">
+                                <option value=""><?php esc_html_e('Choose a program', 'gps-courses'); ?></option>
+                                <?php foreach ($seminars as $seminar) : ?>
+                                    <?php
+                                    $year = get_post_meta($seminar->ID, '_gps_seminar_year', true);
+                                    $label = $seminar->post_title;
+                                    if ($year && false === strpos($label, (string) $year)) {
+                                        $label .= ' ' . $year;
+                                    }
+                                    ?>
+                                    <option value="<?php echo esc_attr($seminar->ID); ?>"><?php echo esc_html($label); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <fieldset class="gps-set-field gps-cl-period">
+                            <legend class="gps-cl-legend"><?php esc_html_e('Period', 'gps-courses'); ?></legend>
+                            <div class="gps-set-segmented">
+                                <?php foreach ($periods as $value => $label) : ?>
+                                    <label>
+                                        <input type="radio" name="gps-cl-period" value="<?php echo esc_attr($value); ?>"<?php checked($current_period, $value); ?>>
+                                        <span><?php echo esc_html($label); ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                    </div>
+                </header>
+                <hr class="wp-header-end">
 
-            <!-- Seminar Selector Section -->
-            <div class="seminar-selector-section">
-                <label for="seminar-selector"><strong><?php _e('Select Seminar:', 'gps-courses'); ?></strong></label>
-                <select id="seminar-selector" class="gps-select">
-                    <option value=""><?php _e('— Select Seminar —', 'gps-courses'); ?></option>
-                    <?php foreach ($seminars as $seminar): ?>
-                        <?php
-                        $year = get_post_meta($seminar->ID, '_gps_seminar_year', true);
-                        $label = $seminar->post_title . ($year ? ' (' . $year . ')' : '');
-                        ?>
-                        <option value="<?php echo esc_attr($seminar->ID); ?>">
-                            <?php echo esc_html($label); ?>
-                        </option>
+                <div class="gps-cl-flash" role="status" aria-live="polite" hidden></div>
+
+                <section class="gps-cl-kpis" aria-label="<?php esc_attr_e('Summary', 'gps-courses'); ?>">
+                    <?php foreach ($kpis as $id => $kpi) : ?>
+                        <div class="gps-cl-kpi">
+                            <span class="gps-cl-kpi__label"><?php echo esc_html($kpi[0]); ?></span>
+                            <span class="gps-cl-kpi__value<?php echo esc_attr($kpi[2]); ?>" id="<?php echo esc_attr($id); ?>">0</span>
+                            <span class="gps-cl-kpi__sub"><?php echo esc_html($kpi[1]); ?></span>
+                        </div>
                     <?php endforeach; ?>
-                </select>
+                </section>
 
-                <label for="period-selector" style="margin-left: 20px;"><strong><?php _e('Certificate Period:', 'gps-courses'); ?></strong></label>
-                <select id="period-selector" class="gps-select">
-                    <option value="first_half"><?php _e('January - June', 'gps-courses'); ?></option>
-                    <option value="second_half" selected><?php _e('July - December', 'gps-courses'); ?></option>
-                </select>
-            </div>
-
-            <!-- Statistics Section -->
-            <div class="certificate-stats">
-                <div class="stat-card total">
-                    <span class="stat-value" id="stat-total">0</span>
-                    <span class="stat-label"><?php _e('Total Registrations', 'gps-courses'); ?></span>
-                </div>
-                <div class="stat-card eligible">
-                    <span class="stat-value" id="stat-eligible">0</span>
-                    <span class="stat-label"><?php _e('Eligible for Certificate', 'gps-courses'); ?></span>
-                </div>
-                <div class="stat-card generated">
-                    <span class="stat-value" id="stat-generated">0</span>
-                    <span class="stat-label"><?php _e('Certificates Generated', 'gps-courses'); ?></span>
-                </div>
-                <div class="stat-card sent">
-                    <span class="stat-value" id="stat-sent">0</span>
-                    <span class="stat-label"><?php _e('Certificates Sent', 'gps-courses'); ?></span>
-                </div>
-            </div>
-
-            <!-- Loading Indicator -->
-            <div id="loading-indicator" style="display: none;">
-                <div class="loading-spinner"></div>
-                <?php _e('Loading registrations...', 'gps-courses'); ?>
-            </div>
-
-            <!-- Registrations Section -->
-            <div class="registrations-section">
-                <div class="registrations-section-header">
-                    <h2><?php _e('Participant Registrations', 'gps-courses'); ?></h2>
-                    <div class="header-actions">
-                        <button type="button" id="generate-all-certificates" class="button button-primary" style="display: none;">
-                            <?php _e('Generate All Missing Certificates', 'gps-courses'); ?>
-                        </button>
+                <section class="gps-set-card gps-cl-card" aria-labelledby="gps-cl-h">
+                    <div class="gps-cl-cardhead">
+                        <h2 id="gps-cl-h" class="gps-cl-h2"><?php esc_html_e('Participants', 'gps-courses'); ?></h2>
+                        <div class="gps-cl-bulk" id="bulk-actions">
+                            <span class="gps-cl-selected" data-gps-cl-selected aria-live="polite">0 <?php esc_html_e('selected', 'gps-courses'); ?></span>
+                            <button type="button" id="bulk-regenerate-certificates" class="gps-set-btn gps-set-btn--secondary gps-cl-btn" disabled><?php esc_html_e('Regenerate selected', 'gps-courses'); ?></button>
+                            <button type="button" id="gps-cl-send-pending" class="gps-set-btn gps-set-btn--primary gps-cl-btn" disabled><?php esc_html_e('Generate & send to the eligible', 'gps-courses'); ?></button>
+                        </div>
                     </div>
-                </div>
 
-                <div id="bulk-actions" class="bulk-actions" style="display: none;">
-                    <label>
-                        <input type="checkbox" id="select-all-registrations">
-                        <?php _e('Select All', 'gps-courses'); ?>
-                    </label>
-                    <button type="button" id="bulk-regenerate-certificates" class="button" disabled>
-                        <?php _e('Regenerate Selected', 'gps-courses'); ?>
-                    </button>
-                    <button type="button" id="bulk-send-certificates" class="button button-primary" disabled>
-                        <?php _e('Send Selected Certificates', 'gps-courses'); ?>
-                    </button>
-                </div>
-
-                <table id="registrations-table" class="wp-list-table widefat fixed striped">
-                    <thead>
-                        <tr>
-                            <th class="check-column"><input type="checkbox" id="select-all-header"></th>
-                            <th><?php _e('Participant', 'gps-courses'); ?></th>
-                            <th><?php _e('Email', 'gps-courses'); ?></th>
-                            <th><?php _e('Sessions Attended', 'gps-courses'); ?></th>
-                            <th><?php _e('Credits Earned', 'gps-courses'); ?></th>
-                            <th><?php _e('Certificate Status', 'gps-courses'); ?></th>
-                            <th><?php _e('Actions', 'gps-courses'); ?></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td colspan="7" class="no-registrations">
-                                <?php _e('Please select a seminar to view registrations.', 'gps-courses'); ?>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Certificate Preview Modal -->
-            <div id="certificate-preview-modal" style="display: none;">
-                <div class="modal-overlay"></div>
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h2><?php _e('Certificate Preview', 'gps-courses'); ?></h2>
-                        <button type="button" class="modal-close">&times;</button>
+                    <div class="gps-cl-progress" data-gps-cl-progress role="status" aria-live="polite" hidden>
+                        <span class="gps-cl-progress__text"></span>
+                        <span class="gps-cl-progress__bar" aria-hidden="true"><span></span></span>
                     </div>
-                    <div class="modal-body">
-                        <iframe id="certificate-preview-frame"></iframe>
+
+                    <div class="gps-cl-scroll" tabindex="0" role="region" aria-labelledby="gps-cl-h">
+                        <table class="gps-cl-table gps-cl-table--seminar" id="registrations-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="gps-cl-col-check"><input type="checkbox" id="select-all-header" aria-label="<?php esc_attr_e('Select all eligible participants', 'gps-courses'); ?>" disabled></th>
+                                    <th scope="col"><?php esc_html_e('Participant', 'gps-courses'); ?></th>
+                                    <th scope="col" class="gps-cl-col-sessions"><?php esc_html_e('Sessions this half', 'gps-courses'); ?></th>
+                                    <th scope="col" class="gps-cl-col-num"><?php esc_html_e('CE', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Certificate', 'gps-courses'); ?></th>
+                                    <th scope="col" class="gps-cl-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr><td colspan="6" class="gps-cl-empty"><?php esc_html_e('Choose a program to see its participants.', 'gps-courses'); ?></td></tr>
+                            </tbody>
+                        </table>
                     </div>
-                </div>
+
+                    <p class="gps-cl-foot">
+                        <?php esc_html_e('The PDF uses the design set in', 'gps-courses'); ?>
+                        <a href="<?php echo esc_url(admin_url('admin.php?page=gps-certificate-settings&tab=seminar')); ?>"><?php esc_html_e('Certificates › Design › Monthly seminar certificate', 'gps-courses'); ?></a>.
+                    </p>
+                </section>
             </div>
         </div>
         <?php
@@ -321,12 +315,15 @@ class Seminar_Certificates {
         }
 
         // Create certificate using existing certificate system
+        $seminar_post = get_post($registration->seminar_id);
         $certificate_data = [
             'user_name' => $user->display_name,
             'credits' => $credits,
             'period' => $certificate_period,
             'issue_date' => date('F j, Y'),
             'registration_id' => $registration_id,
+            'seminar_title' => $seminar_post ? $seminar_post->post_title : '',
+            'sessions' => self::get_sessions_for_period($registration_id, $period),
         ];
 
         $certificate_path = self::create_pdf_certificate($certificate_data);
@@ -380,24 +377,8 @@ class Seminar_Certificates {
         $filename = 'seminar-cert-' . $data['registration_id'] . '-' . time() . '.pdf';
         $filepath = $cert_dir . $filename;
 
-        // Create PDF using TCPDF
-        $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
-
-        // Set document information
-        $pdf->SetCreator('GPS Dental Training');
-        $pdf->SetAuthor('GPS Dental Training');
-        $pdf->SetTitle('CE Credit Certificate - Monthly Seminars');
-
-        // Remove default header/footer
-        $pdf->setPrintHeader(false);
-        $pdf->setPrintFooter(false);
-
-        // Set margins
-        $pdf->SetMargins(0, 0, 0);
-        $pdf->SetAutoPageBreak(false, 0);
-
-        // Add a page
-        $pdf->AddPage();
+        // Same page as the course certificate: Letter, landscape
+        $pdf = self::new_pdf('CE Credit Certificate - Monthly Seminars');
 
         // Render certificate content
         self::render_seminar_certificate_content($pdf, $data);
@@ -409,128 +390,79 @@ class Seminar_Certificates {
     }
 
     /**
-     * Render seminar certificate content using TCPDF
+     * A blank Letter landscape page, no header/footer or margins.
      */
-    private static function render_seminar_certificate_content($pdf, $data) {
-        $w = 297; // A4 landscape width in mm
-        $h = 210; // A4 landscape height in mm
+    private static function new_pdf($title) {
+        $pdf = new \TCPDF('L', 'mm', 'LETTER', true, 'UTF-8', false);
 
-        // Get certificate settings for logo
-        $settings = \get_option('gps_certificate_settings', []);
-        $logo = $settings['logo'] ?? '';
+        $pdf->SetCreator('GPS Dental Training');
+        $pdf->SetAuthor('GPS Dental Training');
+        $pdf->SetTitle($title);
 
-        // Background
-        $pdf->SetFillColor(255, 255, 255);
-        $pdf->Rect(0, 0, $w, $h, 'F');
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
 
-        // Decorative border
-        $pdf->SetLineWidth(1);
-        $pdf->SetDrawColor(34, 113, 177); // #2271b1
-        $pdf->RoundedRect(10, 10, $w - 20, $h - 20, 5, '1111', 'D');
+        $pdf->SetMargins(0, 0, 0);
+        $pdf->SetAutoPageBreak(false, 0);
 
-        $pdf->SetLineWidth(0.5);
-        $pdf->RoundedRect(15, 15, $w - 30, $h - 30, 4, '1111', 'D');
+        $pdf->AddPage();
 
-        // Header section
-        $pdf->SetFillColor(34, 113, 177);
-        $pdf->Rect(20, 20, $w - 40, 30, 'F');
+        return $pdf;
+    }
 
-        // Logo (if available)
-        if (!empty($logo)) {
-            // Convert URL to file path
-            $upload_dir = \wp_upload_dir();
-            $logo_path = str_replace($upload_dir['baseurl'], $upload_dir['basedir'], $logo);
-
-            if (file_exists($logo_path)) {
-                $pdf->Image($logo_path, 25, 23, 30, 0, '', '', '', false, 300, '', false, false, 0);
-            }
+    /**
+     * Render seminar certificate content: the course certificate layout
+     * (Certificates::render_layout) with the Monthly seminar design settings
+     * (Certificates › Design › Monthly seminar certificate).
+     *
+     * @param array $data user_name, credits, period, registration_id; optional
+     *                    seminar_title, sessions.
+     * @param callable|null $get Settings source; default the saved seminar settings.
+     */
+    private static function render_seminar_certificate_content($pdf, $data, $get = null) {
+        if (null === $get) {
+            $get = [Certificate_Settings::class, 'get_seminar'];
         }
 
-        // Header text
-        $pdf->SetTextColor(255, 255, 255);
-        $pdf->SetFont('helvetica', 'B', 24);
-        $pdf->SetXY(20, 27);
-        $pdf->Cell($w - 40, 8, 'GPS DENTAL TRAINING', 0, 1, 'C');
+        Certificates::render_layout($pdf, self::layout_data($data), $get);
+    }
 
-        $pdf->SetFont('helvetica', '', 14);
-        $pdf->SetXY(20, 37);
-        $pdf->Cell($w - 40, 6, 'Monthly Seminars Program', 0, 1, 'C');
+    /**
+     * Seminar facts in the shared layout's slots: the period where a course
+     * has its dates, the program where it has its title, sessions attended
+     * and the CE total where it has its credits.
+     */
+    private static function layout_data($data) {
+        $credits  = isset($data['credits']) ? (float) $data['credits'] : 0;
+        $sessions = isset($data['sessions']) ? (int) $data['sessions'] : 0;
+        $title    = !empty($data['seminar_title']) ? $data['seminar_title'] : __('GPS Monthly Seminars', 'gps-courses');
 
-        // Main title
-        $pdf->SetTextColor(34, 113, 177);
-        $pdf->SetFont('helvetica', 'B', 32);
-        $pdf->SetXY(20, 65);
-        $pdf->Cell($w - 40, 10, 'Certificate of Completion', 0, 1, 'C');
+        $lines = [];
+        if ($sessions > 0) {
+            $lines[] = sprintf(_n('%d session attended', '%d sessions attended', $sessions, 'gps-courses'), $sessions);
+        }
+        if ($credits > 0) {
+            $lines[] = Credits::format($credits) . ' ' . ($credits == 1 ? 'CE Credit Hour' : 'CE Credit Hours');
+        }
 
-        // Subtitle
-        $pdf->SetTextColor(100, 100, 100);
-        $pdf->SetFont('helvetica', '', 12);
-        $pdf->SetXY(20, 78);
-        $pdf->Cell($w - 40, 6, 'Continuing Education Credits', 0, 1, 'C');
-
-        // "This is to certify" text
-        $pdf->SetTextColor(60, 60, 60);
-        $pdf->SetFont('helvetica', '', 14);
-        $pdf->SetXY(20, 92);
-        $pdf->Cell($w - 40, 6, 'This is to certify that', 0, 1, 'C');
-
-        // Participant name
-        $pdf->SetTextColor(0, 0, 0);
-        $pdf->SetFont('helvetica', 'BI', 24);
-        $pdf->SetXY(20, 102);
-        $pdf->Cell($w - 40, 10, $data['user_name'], 0, 1, 'C');
-
-        // Underline for name
-        $pdf->SetLineWidth(0.3);
-        $pdf->SetDrawColor(34, 113, 177);
-        $name_width = $pdf->GetStringWidth($data['user_name']) + 20;
-        $start_x = ($w - $name_width) / 2;
-        $pdf->Line($start_x, 113, $start_x + $name_width, 113);
-
-        // "has successfully completed" text
-        $pdf->SetTextColor(60, 60, 60);
-        $pdf->SetFont('helvetica', '', 14);
-        $pdf->SetXY(20, 120);
-        $pdf->Cell($w - 40, 6, 'has successfully completed', 0, 1, 'C');
-
-        // Credits box
-        $pdf->SetFillColor(240, 248, 255);
-        $pdf->SetDrawColor(34, 113, 177);
-        $pdf->SetLineWidth(0.5);
-        $box_width = 120;
-        $box_x = ($w - $box_width) / 2;
-        $pdf->RoundedRect($box_x, 132, $box_width, 18, 3, '1111', 'DF');
-
-        $pdf->SetTextColor(34, 113, 177);
-        $pdf->SetFont('helvetica', 'B', 28);
-        $pdf->SetXY($box_x, 136);
-        $pdf->Cell($box_width, 10, $data['credits'] . ' CE Credits', 0, 1, 'C');
-
-        // Period
-        $pdf->SetTextColor(100, 100, 100);
-        $pdf->SetFont('helvetica', '', 13);
-        $pdf->SetXY(20, 156);
-        $pdf->Cell($w - 40, 6, 'Period: ' . $data['period'], 0, 1, 'C');
-
-        // Issue date
-        $pdf->SetFont('helvetica', '', 11);
-        $pdf->SetXY(20, 166);
-        $pdf->Cell($w - 40, 5, 'Issued: ' . $data['issue_date'], 0, 1, 'C');
-
-        // Footer section
-        $pdf->SetTextColor(80, 80, 80);
-        $pdf->SetFont('helvetica', '', 9);
-        $pdf->SetXY(20, 180);
-        $pdf->Cell($w - 40, 4, 'GPS Dental Training Center', 0, 1, 'C');
-
-        $pdf->SetXY(20, 185);
-        $pdf->Cell($w - 40, 4, '6320 Sugarloaf Parkway, Duluth, GA 30097', 0, 1, 'C');
-
-        // Registration ID (small, bottom right)
-        $pdf->SetTextColor(150, 150, 150);
-        $pdf->SetFont('helvetica', '', 8);
-        $pdf->SetXY($w - 80, $h - 15);
-        $pdf->Cell(60, 4, 'Registration ID: ' . $data['registration_id'], 0, 0, 'R');
+        return [
+            'attendee_name'    => (string) $data['user_name'],
+            'event_title'      => $title,
+            // "January - June 2026" (stored/emailed label) printed as "January – June 2026"
+            'event_date'       => str_replace(' - ', " \u{2013} ", (string) $data['period']),
+            'issued_text'      => !empty($data['issue_date']) ? __('Issued:', 'gps-courses') . ' ' . $data['issue_date'] : '',
+            'title_label'      => __('Program', 'gps-courses'),
+            'credits_text'     => implode(" \u{00B7} ", $lines),
+            'venue'            => '',
+            'show_method'      => false,
+            'instructor'       => !empty($data['instructor']) ? $data['instructor'] : 'Carlos Castro DDS, FACP',
+            'ce_credits'       => $credits,
+            // Same identifier the seminar PDF always carried (registration ID).
+            'certificate_code' => (string) $data['registration_id'],
+            // The public validation page only knows course ticket codes and ST-
+            // session ticket codes, so a bi-annual certificate gets no QR.
+            'validation_code'  => isset($data['validation_code']) ? (string) $data['validation_code'] : '',
+        ];
     }
 
     /**
@@ -688,6 +620,33 @@ class Seminar_Certificates {
     }
 
     /**
+     * The bi-annual certificate of a registration for one half of the current
+     * year: the latest seminar-cert-… file generated within that half (session
+     * certificates share the table but not the file name). Null if none.
+     */
+    private static function period_certificate($registration, $period) {
+        global $wpdb;
+
+        $year  = date('Y');
+        $start = $period === 'first_half' ? $year . '-01-01' : $year . '-07-01';
+        $end   = $period === 'first_half' ? $year . '-06-30' : $year . '-12-31';
+
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}gps_certificates
+             WHERE user_id = %d AND event_id = %d
+             AND ticket_id IS NULL
+             AND certificate_path LIKE %s
+             AND generated_at BETWEEN %s AND %s
+             ORDER BY generated_at DESC, id DESC LIMIT 1",
+            $registration->user_id,
+            $registration->seminar_id,
+            '%' . $wpdb->esc_like('seminar-cert-') . '%',
+            $start . ' 00:00:00',
+            $end . ' 23:59:59'
+        ));
+    }
+
+    /**
      * AJAX: Generate certificate manually
      */
     public static function ajax_generate_certificate() {
@@ -799,12 +758,16 @@ class Seminar_Certificates {
                  AND sa.checked_in_at BETWEEN %s AND %s) as credits_earned,
                 c.certificate_path,
                 c.certificate_url,
-                c.generated_at as certificate_generated_at
+                c.generated_at as certificate_generated_at,
+                c.certificate_sent_at
             FROM {$wpdb->prefix}gps_seminar_registrations r
             INNER JOIN {$wpdb->users} u ON r.user_id = u.ID
             LEFT JOIN (
                 SELECT user_id, event_id, MAX(id) AS last_id
                 FROM {$wpdb->prefix}gps_certificates
+                WHERE ticket_id IS NULL
+                AND certificate_path LIKE %s
+                AND generated_at BETWEEN %s AND %s
                 GROUP BY user_id, event_id
             ) lc ON lc.user_id = r.user_id AND lc.event_id = r.seminar_id
             LEFT JOIN {$wpdb->prefix}gps_certificates c ON c.id = lc.last_id
@@ -813,6 +776,10 @@ class Seminar_Certificates {
             ORDER BY u.display_name ASC",
             $start_date . ' 00:00:00',
             $end_date . ' 23:59:59',
+            $start_date . ' 00:00:00',
+            $end_date . ' 23:59:59',
+            // Certificate of this half: a bi-annual file generated within it
+            '%' . $wpdb->esc_like('seminar-cert-') . '%',
             $start_date . ' 00:00:00',
             $end_date . ' 23:59:59',
             $seminar_id
@@ -826,9 +793,22 @@ class Seminar_Certificates {
             $reg->eligible_for_certificate = $reg->credits_earned > 0;
         }
 
+        // Sessions of this program held so far in the half (progress bars)
+        $today = current_time('Y-m-d');
+        $sessions_held = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*)
+             FROM {$wpdb->prefix}gps_seminar_sessions
+             WHERE seminar_id = %d
+             AND session_date BETWEEN %s AND %s",
+            $seminar_id,
+            $start_date,
+            min($end_date, $today)
+        ));
+
         wp_send_json_success([
             'registrations' => $registrations,
             'period_label' => $period_label,
+            'sessions_held' => $sessions_held,
         ]);
     }
 
@@ -883,15 +863,20 @@ class Seminar_Certificates {
             wp_send_json_error(['message' => __('Registration not found', 'gps-courses')]);
         }
 
-        // Check if certificate exists
+        // Check if certificate exists: the one of the requested half when the
+        // request names a period, else (older callers) the latest one
         global $wpdb;
-        $certificate = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gps_certificates
-             WHERE user_id = %d AND event_id = %d
-             ORDER BY generated_at DESC LIMIT 1",
-            $registration->user_id,
-            $registration->seminar_id
-        ));
+        if (isset($_POST['period'])) {
+            $certificate = self::period_certificate($registration, $period);
+        } else {
+            $certificate = $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}gps_certificates
+                 WHERE user_id = %d AND event_id = %d
+                 ORDER BY generated_at DESC LIMIT 1",
+                $registration->user_id,
+                $registration->seminar_id
+            ));
+        }
 
         if (!$certificate) {
             // Generate certificate if it doesn't exist
@@ -953,15 +938,19 @@ class Seminar_Certificates {
                 continue;
             }
 
-            // Check if certificate exists
+            // Check if certificate exists (of the requested half, as above)
             global $wpdb;
-            $certificate = $wpdb->get_row($wpdb->prepare(
-                "SELECT * FROM {$wpdb->prefix}gps_certificates
-                 WHERE user_id = %d AND event_id = %d
-                 ORDER BY generated_at DESC LIMIT 1",
-                $registration->user_id,
-                $registration->seminar_id
-            ));
+            if (isset($_POST['period'])) {
+                $certificate = self::period_certificate($registration, $period);
+            } else {
+                $certificate = $wpdb->get_row($wpdb->prepare(
+                    "SELECT * FROM {$wpdb->prefix}gps_certificates
+                     WHERE user_id = %d AND event_id = %d
+                     ORDER BY generated_at DESC LIMIT 1",
+                    $registration->user_id,
+                    $registration->seminar_id
+                ));
+            }
 
             if (!$certificate) {
                 // Generate certificate
@@ -1044,7 +1033,7 @@ class Seminar_Certificates {
         @ini_set('display_errors', 0);
 
         // Get preview settings from AJAX request
-        $preview_settings = isset($_POST['settings']) ? $_POST['settings'] : [];
+        $preview_settings = isset($_POST['settings']) && is_array($_POST['settings']) ? wp_unslash($_POST['settings']) : [];
 
         // Clean ALL output buffers before starting to prevent contamination
         while (ob_get_level() > 0) {
@@ -1052,33 +1041,28 @@ class Seminar_Certificates {
         }
 
         try {
-            // Create PDF
-            $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
+            $pdf = self::new_pdf('Seminar Certificate Preview');
 
-            // Set document information
-            $pdf->SetCreator('GPS Dental Training');
-            $pdf->SetAuthor('GPS Dental Training');
-            $pdf->SetTitle('Seminar Certificate Preview');
+            // The unsaved form values, else what is saved (same renderer as the real PDF)
+            $get = function ($key, $default = '') use ($preview_settings) {
+                // A cleared size box falls back to the saved size, never 0 pt
+                if (array_key_exists($key, $preview_settings) && !is_array($preview_settings[$key])
+                    && !('' === $preview_settings[$key] && '_size' === substr($key, -5))) {
+                    return $preview_settings[$key];
+                }
+                return Certificate_Settings::get_seminar($key, $default);
+            };
 
-            // Remove default header/footer
-            $pdf->setPrintHeader(false);
-            $pdf->setPrintFooter(false);
-
-            // Set margins
-            $pdf->SetMargins(0, 0, 0);
-            $pdf->SetAutoPageBreak(false, 0);
-
-            // Add a page
-            $pdf->AddPage();
-
-            // Render certificate content with preview data
-            self::render_certificate_content_preview($pdf, [
-                'participant_name' => 'John Doe Sample',
-                'credits_earned' => 24,
-                'period_start' => 'January 1, ' . date('Y'),
-                'period_end' => 'June 30, ' . date('Y'),
-                'certificate_code' => 'PREVIEW-SEM-' . strtoupper(substr(md5(time()), 0, 8)),
-            ], $preview_settings);
+            $year = date('Y');
+            self::render_seminar_certificate_content($pdf, [
+                'user_name'       => 'John Doe Sample',
+                'seminar_title'   => __('GPS Monthly Seminars', 'gps-courses') . ' ' . $year,
+                'period'          => 'January - June ' . $year,
+                'sessions'        => 5,
+                'credits'         => 10,
+                'registration_id' => 'PREVIEW-SEM-' . strtoupper(substr(md5(time()), 0, 8)),
+                'issue_date'      => date('F j, Y'),
+            ], $get);
 
             // Get PDF as string
             $pdf_content = $pdf->Output('seminar-certificate-preview.pdf', 'S');
@@ -1096,284 +1080,6 @@ class Seminar_Certificates {
         } catch (\Exception $e) {
             \wp_send_json_error(['message' => 'PDF generation failed: ' . $e->getMessage()]);
             exit;
-        }
-    }
-
-    /**
-     * Render certificate content for preview with custom settings
-     */
-    private static function render_certificate_content_preview($pdf, $data, $settings) {
-        $w = 297; // A4 landscape width in mm
-        $h = 210; // A4 landscape height in mm
-
-        // Helper to get setting value
-        $get_setting = function($key, $default = '') use ($settings) {
-            return isset($settings[$key]) && $settings[$key] !== '' ? $settings[$key] : $default;
-        };
-
-        // Helper to safely parse color hex to RGB
-        $parse_color = function($color, $default_rgb = [25, 52, 99]) {
-            if (empty($color) || !is_string($color)) {
-                return $default_rgb;
-            }
-            $result = sscanf($color, "#%02x%02x%02x");
-            if ($result && count($result) === 3) {
-                return $result;
-            }
-            return $default_rgb;
-        };
-
-        // Get settings from preview (using same settings as regular certificates)
-        $logo = $get_setting('logo', '');
-        $header_title = $get_setting('header_title', 'GPS DENTAL');
-        $header_subtitle = $get_setting('header_subtitle', 'TRAINING');
-        $header_bg = $get_setting('header_bg_color', '#193463');
-        $header_text_color = $get_setting('header_text_color', '#FFFFFF');
-        $main_title = $get_setting('main_title', 'CERTIFICATE');
-        $main_subtitle = $get_setting('main_subtitle', 'OF COMPLETION');
-        $description = $get_setting('description_text', 'This letter certifies that the person below has successfully completed the GPS Monthly Seminars continuing education program.');
-        $program_provider = $get_setting('program_provider', 'Program Provider: GPS Dental Training');
-        $code_label = $get_setting('code_label', 'CODE');
-        $code_bg = $get_setting('code_bg_color', '#BC9D67');
-        $primary_color = $get_setting('primary_color', '#193463');
-        $secondary_color = $get_setting('secondary_color', '#BC9D67');
-        $date_color = $get_setting('date_color', '#3498db');
-        $instructor_label = $get_setting('instructor_label', 'Instructor Name:');
-        $pace_text = $get_setting('pace_text', "GPS Dental Training LLC.\nNationally Approved PACE Program\nProvider for FAGD/MAGD credit.");
-        $pace_logo = $get_setting('pace_logo', '');
-        $show_pace = $get_setting('show_pace', true);
-        $signature_image = $get_setting('signature_image', '');
-        $enable_qr_code = $get_setting('enable_qr_code', true);
-        $qr_code_position = $get_setting('qr_code_position', 'bottom-right');
-
-        // Get font sizes
-        $header_title_size = floatval($get_setting('header_title_size', 20));
-        $header_subtitle_size = floatval($get_setting('header_subtitle_size', 14));
-        $main_title_size = floatval($get_setting('main_title_size', 32));
-        $main_subtitle_size = floatval($get_setting('main_subtitle_size', 14));
-        $attendee_name_size = floatval($get_setting('attendee_name_size', 24));
-        $description_size = floatval($get_setting('description_size', 10));
-        $date_size = floatval($get_setting('date_size', 11));
-        $footer_size = floatval($get_setting('footer_size', 9));
-        $pace_text_size = floatval($get_setting('pace_text_size', 6.5));
-
-        // Convert hex colors to RGB using parse_color helper
-        list($header_bg_r, $header_bg_g, $header_bg_b) = $parse_color($header_bg);
-        list($header_text_r, $header_text_g, $header_text_b) = $parse_color($header_text_color, [255, 255, 255]);
-        list($code_bg_r, $code_bg_g, $code_bg_b) = $parse_color($code_bg, [188, 157, 103]);
-        list($primary_r, $primary_g, $primary_b) = $parse_color($primary_color);
-        list($secondary_r, $secondary_g, $secondary_b) = $parse_color($secondary_color, [188, 157, 103]);
-        list($date_r, $date_g, $date_b) = $parse_color($date_color, [52, 152, 219]);
-
-        // Background
-        $pdf->SetFillColor(255, 255, 255);
-        $pdf->Rect(0, 0, $w, $h, 'F');
-
-        // Outer border
-        $pdf->SetLineWidth(0.5);
-        $pdf->SetDrawColor(200, 200, 200);
-        $pdf->RoundedRect(10, 10, $w - 20, $h - 20, 5, '1111', 'D');
-
-        // Header Section - same style as regular certificates
-        $pdf->SetFillColor($header_bg_r, $header_bg_g, $header_bg_b);
-        $pdf->Rect(15, 15, $w - 30, 25, 'F');
-
-        // Logo or Header Title
-        if (!empty($logo)) {
-            $upload_dir = wp_upload_dir();
-            $logo_path = str_replace($upload_dir['baseurl'], $upload_dir['basedir'], $logo);
-
-            if (file_exists($logo_path) && !preg_match('/\.svg$/i', $logo_path)) {
-                list($img_width, $img_height) = @getimagesize($logo_path);
-                if ($img_width && $img_height) {
-                    $logo_height = 16;
-                    $logo_width = ($img_width / $img_height) * $logo_height;
-                    $logo_x = ($w - $logo_width) / 2;
-                    $pdf->Image($logo_path, $logo_x, 19, $logo_width, $logo_height, '', '', '', false, 300);
-                }
-            } else {
-                // Logo not found or is SVG - show text header instead
-                $pdf->SetTextColor($header_text_r, $header_text_g, $header_text_b);
-                $pdf->SetFont('helvetica', 'B', $header_title_size);
-                $pdf->SetXY(20, 20);
-                $pdf->Cell($w - 40, 8, $header_title, 0, 1, 'C');
-
-                $pdf->SetTextColor($secondary_r, $secondary_g, $secondary_b);
-                $pdf->SetFont('helvetica', '', $header_subtitle_size);
-                $pdf->SetXY(20, 28);
-                $pdf->Cell($w - 40, 6, $header_subtitle, 0, 1, 'C');
-            }
-        } else {
-            $pdf->SetTextColor($header_text_r, $header_text_g, $header_text_b);
-            $pdf->SetFont('helvetica', 'B', $header_title_size);
-            $pdf->SetXY(20, 20);
-            $pdf->Cell($w - 40, 8, $header_title, 0, 1, 'C');
-
-            $pdf->SetTextColor($secondary_r, $secondary_g, $secondary_b);
-            $pdf->SetFont('helvetica', '', $header_subtitle_size);
-            $pdf->SetXY(20, 28);
-            $pdf->Cell($w - 40, 6, $header_subtitle, 0, 1, 'C');
-        }
-
-        // Main Certificate Title
-        $pdf->SetFont('helvetica', 'B', $main_title_size);
-        $pdf->SetTextColor($primary_r, $primary_g, $primary_b);
-        $pdf->SetXY(20, 48);
-        $pdf->Cell($w - 40, 10, $main_title, 0, 1, 'C');
-
-        // Subtitle
-        $pdf->SetFont('helvetica', '', $main_subtitle_size);
-        $pdf->SetTextColor($primary_r, $primary_g, $primary_b);
-        $pdf->SetXY(20, 60);
-        $pdf->Cell($w - 40, 8, $main_subtitle, 0, 1, 'C');
-
-        // Description Text
-        $pdf->SetFont('helvetica', '', $description_size);
-        $pdf->SetTextColor(80, 80, 80);
-        $pdf->SetXY(40, 72);
-        $pdf->MultiCell($w - 80, 4, $description, 0, 'C');
-
-        // Participant Name (Large)
-        $pdf->SetFont('helvetica', 'B', $attendee_name_size);
-        $pdf->SetTextColor($primary_r, $primary_g, $primary_b);
-        $pdf->SetXY(20, 85);
-        $pdf->Cell($w - 40, 8, $data['participant_name'], 0, 1, 'C');
-
-        // Program Provider
-        $pdf->SetFont('helvetica', 'B', $description_size);
-        $pdf->SetTextColor(60, 60, 60);
-        $pdf->SetXY(20, 96);
-        $pdf->Cell($w - 40, 4, $program_provider, 0, 1, 'C');
-
-        // CE Credits with background box (replacing event date position)
-        $pdf->SetFont('helvetica', 'B', 14);
-        $pdf->SetFillColor($secondary_r, $secondary_g, $secondary_b);
-        $pdf->SetTextColor(255, 255, 255);
-        $credit_box_width = 70;
-        $pdf->RoundedRect(($w - $credit_box_width) / 2, 104, $credit_box_width, 10, 2, '1111', 'F');
-        $pdf->SetXY(($w - $credit_box_width) / 2, 106);
-        $pdf->Cell($credit_box_width, 6, Credits::format($data['credits_earned']) . ' CE Credits Earned', 0, 1, 'C', false);
-
-        // Program Period Label
-        $pdf->SetFont('helvetica', '', $footer_size);
-        $pdf->SetTextColor(100, 100, 100);
-        $pdf->SetXY(20, 118);
-        $pdf->Cell($w - 40, 3, 'Program Period:', 0, 1, 'C');
-
-        // Period Dates
-        $pdf->SetFont('helvetica', 'B', $date_size);
-        $pdf->SetTextColor($date_r, $date_g, $date_b);
-        $pdf->SetXY(20, 124);
-        $pdf->Cell($w - 40, 5, $data['period_start'] . ' - ' . $data['period_end'], 0, 1, 'C');
-
-        // Certificate Code with Background
-        $pdf->SetFont('helvetica', '', $footer_size);
-        $pdf->SetFillColor($code_bg_r, $code_bg_g, $code_bg_b);
-        $pdf->SetTextColor(255, 255, 255);
-        $pdf->RoundedRect(($w - 70) / 2, 134, 70, 7, 2, '1111', 'F');
-        $pdf->SetXY(($w - 70) / 2, 135);
-        $pdf->Cell(70, 5, $code_label . ' #' . $data['certificate_code'], 0, 1, 'C', false);
-
-        // Instructor Signature
-        if (!empty($signature_image)) {
-            $upload_dir = wp_upload_dir();
-            $signature_path = str_replace($upload_dir['baseurl'], $upload_dir['basedir'], $signature_image);
-
-            if (file_exists($signature_path) && !preg_match('/\.svg$/i', $signature_path)) {
-                list($img_width, $img_height) = @getimagesize($signature_path);
-                if ($img_width && $img_height) {
-                    $sig_height = 12;
-                    $sig_width = ($img_width / $img_height) * $sig_height;
-                    $sig_x = ($w - $sig_width) / 2;
-                    $pdf->Image($signature_path, $sig_x, 145, $sig_width, $sig_height, '', '', '', false, 300);
-                }
-            } else {
-                $pdf->SetFont('zapfdingbats', '', 20);
-                $pdf->SetTextColor(100, 100, 100);
-                $pdf->SetXY(20, 146);
-                $pdf->Cell($w - 40, 7, chr(252), 0, 1, 'C');
-            }
-        } else {
-            $pdf->SetFont('zapfdingbats', '', 20);
-            $pdf->SetTextColor(100, 100, 100);
-            $pdf->SetXY(20, 146);
-            $pdf->Cell($w - 40, 7, chr(252), 0, 1, 'C');
-        }
-
-        // Instructor Name
-        $pdf->SetFont('helvetica', 'B', $footer_size);
-        $pdf->SetTextColor($primary_r, $primary_g, $primary_b);
-        $pdf->SetXY(20, 159);
-        $pdf->Cell($w - 40, 4, $instructor_label . ' Carlos Castro DDS, FACP', 0, 1, 'C');
-
-        // Program Name
-        $pdf->SetFont('helvetica', 'B', $footer_size);
-        $pdf->SetTextColor($primary_r, $primary_g, $primary_b);
-        $pdf->SetXY(20, 164);
-        $pdf->Cell($w - 40, 4, 'GPS Monthly Seminars Program', 0, 1, 'C');
-
-        // QR Code for Certificate Validation
-        if (($enable_qr_code == 'true' || $enable_qr_code === true || $enable_qr_code == 1) && !empty($data['certificate_code'])) {
-            $validation_url = home_url('/certificate-validation?code=' . $data['certificate_code']);
-            $qr_size = 18;
-            $qr_y = 173;
-
-            if ($qr_code_position === 'bottom-left') {
-                $qr_x = 18;
-            } else {
-                $qr_x = $w - $qr_size - 18;
-            }
-
-            $pdf->write2DBarcode($validation_url, 'QRCODE,L', $qr_x, $qr_y, $qr_size, $qr_size, [], 'N');
-        }
-
-        // PACE Section at Bottom
-        if ($show_pace == 'true' || $show_pace === true || $show_pace == 1) {
-            $pace_y = 173;
-            $pace_height = 25;
-
-            $pdf->SetFillColor(240, 245, 250);
-
-            // Adjust PACE section width if QR code is on the left
-            if (($enable_qr_code == 'true' || $enable_qr_code === true || $enable_qr_code == 1) && $qr_code_position === 'bottom-left') {
-                $pace_start_x = 45;
-                $pace_width = $w - 60;
-                $pdf->RoundedRect($pace_start_x, $pace_y, $pace_width, $pace_height, 3.5, '1111', 'F');
-                $pace_x = $pace_start_x + 5;
-            } else {
-                $pace_start_x = 15;
-                $pace_width = (($enable_qr_code == 'true' || $enable_qr_code === true || $enable_qr_code == 1)) ? $w - 55 : $w - 30;
-                $pdf->RoundedRect($pace_start_x, $pace_y, $pace_width, $pace_height, 3.5, '1111', 'F');
-                $pace_x = $pace_start_x + 10;
-            }
-
-            // PACE Logo (if available)
-            if (!empty($pace_logo)) {
-                $upload_dir = wp_upload_dir();
-                $pace_logo_path = str_replace($upload_dir['baseurl'], $upload_dir['basedir'], $pace_logo);
-
-                if (file_exists($pace_logo_path) && !preg_match('/\.svg$/i', $pace_logo_path)) {
-                    list($img_width, $img_height) = @getimagesize($pace_logo_path);
-                    if ($img_width && $img_height) {
-                        $pace_logo_height = 12;
-                        $pace_logo_width = ($img_width / $img_height) * $pace_logo_height;
-                        $logo_y = $pace_y + ($pace_height - $pace_logo_height) / 2;
-                        $pdf->Image($pace_logo_path, $pace_x, $logo_y, $pace_logo_width, $pace_logo_height, '', '', '', false, 300);
-                        $pace_x += $pace_logo_width + 6;
-                    }
-                }
-            }
-
-            // PACE Text - vertically centered
-            if (!empty($pace_text)) {
-                $pdf->SetFont('helvetica', '', $pace_text_size);
-                $pdf->SetTextColor(40, 40, 40);
-                // Center text vertically
-                $pdf->SetXY($pace_x, $pace_y + 3);
-                // Limit width to prevent overflow with QR code
-                $available_width = $pace_start_x + $pace_width - $pace_x - 5;
-                $pdf->MultiCell($available_width, 2, $pace_text, 0, 'L');
-            }
         }
     }
 }
