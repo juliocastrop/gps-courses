@@ -1488,14 +1488,12 @@ class Woo {
                 $('.wp-header-end').after(
                     '<div style="margin: 10px 0 20px 0;">' +
                     '<a href="<?php echo esc_url($test_url); ?>" id="gps-test-email-btn" class="button button-secondary" title="Send test email to verify GPS order notifications are working">' +
-                    '📧 Test GPS Email Notification' +
+                    'Test GPS Email Notification' +
                     '</a>' +
                     '</div>'
                 );
             }
 
-            // Add Link Guest Orders tool
-            self.addLinkGuestOrdersTool();
         });
 
         // Function to add link guest orders tool
