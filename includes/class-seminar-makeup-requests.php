@@ -446,7 +446,13 @@ class Seminar_Makeup_Requests {
             $request->reason ?: 'Not provided'
         );
 
-        $admin_url = admin_url('admin.php?page=gps-seminars-makeup');
+        // There is no makeup-requests admin page: open the participant on
+        // Seminars › Registrants (program + email search)
+        $admin_url = add_query_arg([
+            'page'       => 'gps-seminar-registrants',
+            'seminar_id' => (int) $request->seminar_id,
+            's'          => rawurlencode((string) $request->user_email),
+        ], admin_url('admin.php'));
         $message .= "\n\n" . sprintf(__('Review requests: %s', 'gps-courses'), $admin_url);
 
         foreach ($admin_emails as $email) {

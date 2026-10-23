@@ -17,6 +17,8 @@ class Posttypes {
         add_action('admin_init',      [__CLASS__, 'register_metaboxes']);
         add_action('admin_enqueue_scripts', [__CLASS__, 'admin_enqueue_scripts']);
         add_action('edit_form_after_title', [__CLASS__, 'custom_event_edit_screen']);
+        add_action('edit_form_after_title', [__CLASS__, 'seminar_edit_screen']);
+        add_filter('get_user_option_screen_layout_gps_seminar', [__CLASS__, 'seminar_screen_layout']);
         add_filter('screen_layout_columns', [__CLASS__, 'event_screen_layout_columns']);
         add_filter('get_user_option_screen_layout_gps_event', [__CLASS__, 'event_screen_layout']);
         // Before AI Search (add_meta_boxes, 30) so the sidebar reads Publish, Course image, AI Search
@@ -531,19 +533,9 @@ class Posttypes {
             'gps_speaker', 'side', 'default'
         );
 
-        add_meta_box(
-            'gps_seminar_config',
-            __('Seminar Configuration','gps-courses'),
-            [__CLASS__, 'render_seminar_config_meta'],
-            'gps_seminar', 'normal', 'high'
-        );
-
-        add_meta_box(
-            'gps_seminar_sessions',
-            __('Session Schedule (10 Sessions)','gps-courses'),
-            [__CLASS__, 'render_seminar_sessions_meta'],
-            'gps_seminar', 'normal', 'default'
-        );
+        // Monthly Seminars: the program editor is printed under the title
+        // (seminar_edit_screen), not in "Seminar Configuration" / "Session
+        // Schedule (10 Sessions)" boxes. Same fields, nonce and save_seminar_meta.
 
         add_action('save_post_gps_event',   [__CLASS__, 'save_event_meta']);
         add_action('save_post_gps_session', [__CLASS__, 'save_session_meta']);
@@ -807,197 +799,282 @@ class Posttypes {
         }
     }
 
-    /* -------- Monthly Seminar Metaboxes -------- */
-    public static function render_seminar_config_meta($post) {
+    /* -------- Monthly Seminar editor -------- */
+
+    /**
+     * The program editor, printed under the title (edit_form_after_title,
+     * inside form#post) in the GPS admin look, instead of the "Seminar
+     * Configuration" and "Session Schedule (10 Sessions)" boxes. Same posted
+     * fields (gps_seminar_nonce first, gps_seminar_*, gps_sessions[n][…]),
+     * same save handler (save_seminar_meta). admin-seminar-editor.js moves
+     * the post title and the Publish / Update buttons into the cards and the
+     * Promotional QR box into the side column; without it they stay where
+     * WordPress puts them.
+     */
+    public static function seminar_edit_screen($post) {
+        if (!($post instanceof \WP_Post) || 'gps_seminar' !== $post->post_type) {
+            return;
+        }
+        global $wpdb;
+
         wp_nonce_field('gps_seminar_meta', 'gps_seminar_nonce');
 
-        $year = get_post_meta($post->ID, '_gps_seminar_year', true) ?: date('Y');
-        $capacity = get_post_meta($post->ID, '_gps_seminar_capacity', true) ?: 50;
-        $product_id = get_post_meta($post->ID, '_gps_seminar_product_id', true) ?: '';
-        $status = get_post_meta($post->ID, '_gps_seminar_status', true) ?: 'upcoming';
-        $tuition = get_post_meta($post->ID, '_gps_seminar_tuition', true) ?: 750;
+        $id = (int) $post->ID;
+        $year = get_post_meta($id, '_gps_seminar_year', true) ?: date('Y');
+        $capacity = get_post_meta($id, '_gps_seminar_capacity', true) ?: 50;
+        $product_id = get_post_meta($id, '_gps_seminar_product_id', true) ?: '';
+        $status = get_post_meta($id, '_gps_seminar_status', true) ?: 'upcoming';
+        $tuition = get_post_meta($id, '_gps_seminar_tuition', true) ?: 750;
+        $is_new = 'auto-draft' === $post->post_status;
 
-        // Get WooCommerce products for dropdown
-        $products = wc_get_products(['limit' => -1, 'status' => 'publish', 'orderby' => 'title', 'order' => 'ASC']);
+        $has_wc = function_exists('wc_get_products');
+        $products = $has_wc ? wc_get_products(['limit' => -1, 'status' => 'publish', 'orderby' => 'title', 'order' => 'ASC']) : [];
+        $product = ($product_id && function_exists('wc_get_product')) ? wc_get_product((int) $product_id) : null;
+
+        // Sessions saved for this program, by number
+        $sessions_data = [];
+        foreach ((array) $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}gps_seminar_sessions WHERE seminar_id = %d ORDER BY session_number ASC",
+            $id
+        )) as $session) {
+            $sessions_data[$session->session_number] = $session;
+        }
+        $today = current_time('Y-m-d');
+        $next_id = 0;
+        $by_date = array_values($sessions_data);
+        usort($by_date, function ($a, $b) { return strcmp((string) $a->session_date, (string) $b->session_date); });
+        foreach ($by_date as $s) {
+            if ((string) $s->session_date >= $today) {
+                $next_id = (int) $s->id;
+                break;
+            }
+        }
+
+        $enrolled = $is_new ? 0 : Seminars::get_enrollment_count($id);
+        $pill = Seminars::program_pill($status);
+        $title = '' !== $post->post_title ? $post->post_title : '';
+        $view_url = 'publish' === $post->post_status ? get_permalink($id) : '';
+        $money = function ($n) {
+            return class_exists(__NAMESPACE__ . '\Ticket_Types_Admin') ? Ticket_Types_Admin::money_text($n) : '$' . $n;
+        };
+        $statuses = [
+            'upcoming'  => __('Upcoming', 'gps-courses'),
+            'active'    => __('Active', 'gps-courses'),
+            'completed' => __('Completed', 'gps-courses'),
+            'cancelled' => __('Cancelled', 'gps-courses'),
+        ];
         ?>
-        <style>
-            .gps-seminar-config { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-            .gps-seminar-config p { margin: 0 0 15px 0; }
-            .gps-seminar-config label { display: block; font-weight: 600; margin-bottom: 5px; }
-            .gps-seminar-config input, .gps-seminar-config select { width: 100%; }
-        </style>
-        <div class="gps-seminar-config">
-            <div>
-                <p>
-                    <label><?php _e('Seminar Year','gps-courses'); ?></label>
-                    <input type="number" name="gps_seminar_year" value="<?php echo esc_attr($year); ?>" min="2020" max="2050" step="1" required>
-                </p>
+        <div id="gps-settings" class="gps-se" data-can-publish="<?php echo current_user_can(get_post_type_object('gps_seminar')->cap->publish_posts) ? '1' : '0'; ?>">
+            <header class="gps-se-header">
+                <div class="gps-se-header__text">
+                    <a class="gps-se-back" href="<?php echo esc_url(admin_url('admin.php?page=gps-seminars')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Monthly seminars', 'gps-courses'); ?></a>
+                    <h1 class="gps-set-h1" data-gps-heading><?php echo esc_html('' !== $title ? $title : __('New program', 'gps-courses')); ?></h1>
+                    <p class="gps-se-lead"><?php
+                        /* translators: 1: sessions scheduled, 2: people enrolled */
+                        echo esc_html(sprintf(__('%1$d sessions · %2$d enrolled', 'gps-courses'), count($sessions_data), $enrolled));
+                        if ($view_url) {
+                            echo ' · <a href="' . esc_url($view_url) . '" target="_blank" rel="noopener">' . esc_html__('View on the site', 'gps-courses') . '<span class="screen-reader-text"> ' . esc_html__('(opens in a new tab)', 'gps-courses') . '</span></a>';
+                        }
+                    ?></p>
+                </div>
+                <span class="gps-se-pill <?php echo esc_attr($pill[0]); ?>"><?php echo esc_html($pill[1]); ?></span>
+            </header>
 
-                <p>
-                    <label><?php _e('Maximum Capacity','gps-courses'); ?></label>
-                    <input type="number" name="gps_seminar_capacity" value="<?php echo esc_attr($capacity); ?>" min="1" max="100" step="1" required>
-                    <small><?php _e('Default: 50 participants','gps-courses'); ?></small>
-                </p>
+            <div class="gps-se-layout">
+                <div class="gps-se-main">
 
-                <p>
-                    <label><?php _e('Tuition Fee ($)','gps-courses'); ?></label>
-                    <input type="number" name="gps_seminar_tuition" value="<?php echo esc_attr($tuition); ?>" min="0" step="0.01" required>
-                    <small><?php _e('Default: $750','gps-courses'); ?></small>
-                </p>
-            </div>
+                    <section class="gps-set-card gps-se-card" aria-labelledby="gps-se-prog">
+                        <div class="gps-set-card__head"><h2 id="gps-se-prog"><?php esc_html_e('Program', 'gps-courses'); ?></h2></div>
+                        <div class="gps-se-grid">
+                            <div class="gps-set-field gps-se-span2 gps-se-name">
+                                <label for="title"><?php esc_html_e('Name', 'gps-courses'); ?></label>
+                                <div class="gps-se-name__slot" data-gps-title-slot></div>
+                                <div class="gps-se-slug" data-gps-slug-slot></div>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_seminar_year"><?php esc_html_e('Year', 'gps-courses'); ?></label>
+                                <input type="number" name="gps_seminar_year" id="gps_seminar_year" value="<?php echo esc_attr($year); ?>" min="2020" max="2050" step="1" required>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_seminar_status"><?php esc_html_e('Status', 'gps-courses'); ?></label>
+                                <select name="gps_seminar_status" id="gps_seminar_status">
+                                    <?php foreach ($statuses as $value => $label) : ?>
+                                        <option value="<?php echo esc_attr($value); ?>" <?php selected($status, $value); ?>><?php echo esc_html($label); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_seminar_capacity"><?php esc_html_e('Seats', 'gps-courses'); ?></label>
+                                <input type="number" name="gps_seminar_capacity" id="gps_seminar_capacity" value="<?php echo esc_attr($capacity); ?>" min="1" max="100" step="1" required aria-describedby="gps-se-seats-help">
+                                <p class="gps-set-help" id="gps-se-seats-help"><?php esc_html_e('Default: 50 participants', 'gps-courses'); ?></p>
+                            </div>
+                            <div class="gps-set-field">
+                                <label for="gps_seminar_tuition"><?php esc_html_e('Tuition (USD)', 'gps-courses'); ?></label>
+                                <input type="number" name="gps_seminar_tuition" id="gps_seminar_tuition" value="<?php echo esc_attr($tuition); ?>" min="0" step="0.01" required aria-describedby="gps-se-tuition-help">
+                                <p class="gps-set-help" id="gps-se-tuition-help"><?php esc_html_e('Default: $750', 'gps-courses'); ?></p>
+                            </div>
+                            <div class="gps-set-field gps-se-span2">
+                                <span class="gps-set-label" id="gps-se-wc-label"><?php esc_html_e('WooCommerce product', 'gps-courses'); ?></span>
+                                <div class="gps-se-product" aria-labelledby="gps-se-wc-label">
+                                    <span class="gps-se-product__info"><?php
+                                    if ($product) {
+                                        /* translators: 1: product name, 2: product ID, 3: price */
+                                        echo esc_html(sprintf(__('%1$s · #%2$d · %3$s', 'gps-courses'), $product->get_name(), (int) $product_id, $money($product->get_price()) ?: __('no price', 'gps-courses')));
+                                    } elseif ($product_id) {
+                                        /* translators: %d: product ID */
+                                        echo esc_html(sprintf(__('Product #%d not found', 'gps-courses'), (int) $product_id));
+                                    } else {
+                                        esc_html_e('No product linked', 'gps-courses');
+                                    }
+                                    ?></span>
+                                    <?php if ($product) : ?>
+                                        <a class="gps-se-link" href="<?php echo esc_url(get_edit_post_link((int) $product_id)); ?>"><?php esc_html_e('Open product', 'gps-courses'); ?></a>
+                                    <?php endif; ?>
+                                </div>
+                                <details class="gps-se-change"<?php echo $product ? '' : ' open'; ?>>
+                                    <summary><?php echo esc_html($product ? __('Change product', 'gps-courses') : __('Link a product', 'gps-courses')); ?></summary>
+                                    <div class="gps-set-field">
+                                        <label for="gps_seminar_product_id"><?php esc_html_e('Product people buy to enroll', 'gps-courses'); ?></label>
+                                        <select name="gps_seminar_product_id" id="gps_seminar_product_id">
+                                            <option value=""><?php _e('Select Product...','gps-courses'); ?></option>
+                                            <?php foreach ($products as $p) : ?>
+                                                <option value="<?php echo esc_attr($p->get_id()); ?>" <?php selected($product_id, $p->get_id()); ?>><?php echo esc_html($p->get_name()); ?> (ID: <?php echo (int) $p->get_id(); ?>)</option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <p class="gps-set-help"><?php esc_html_e('Saved with the program. Registration runs through this product.', 'gps-courses'); ?></p>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                    </section>
 
-            <div>
-                <p>
-                    <label><?php _e('WooCommerce Product','gps-courses'); ?></label>
-                    <select name="gps_seminar_product_id">
-                        <option value=""><?php _e('Select Product...','gps-courses'); ?></option>
-                        <?php foreach ($products as $product): ?>
-                            <option value="<?php echo esc_attr($product->get_id()); ?>" <?php selected($product_id, $product->get_id()); ?>>
-                                <?php echo esc_html($product->get_name()); ?> (ID: <?php echo $product->get_id(); ?>)
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <small><?php _e('Link this seminar to a WooCommerce product for registration','gps-courses'); ?></small>
-                </p>
+                    <section class="gps-set-card gps-se-card" aria-labelledby="gps-se-ses">
+                        <div class="gps-set-card__head">
+                            <h2 id="gps-se-ses"><?php esc_html_e('Sessions', 'gps-courses'); ?></h2>
+                            <p><?php esc_html_e('Each session earns 2 CE at check-in. A session can also be sold on its own as an individual ticket.', 'gps-courses'); ?></p>
+                        </div>
+                        <div class="gps-se-sessions">
+                            <?php for ($i = 1; $i <= 10; $i++) :
+                                $session = $sessions_data[$i] ?? null;
+                                $ind_enabled = $session ? (int) ($session->individual_sales_enabled ?? 0) : 0;
+                                $ind_price = $session ? ($session->individual_price ?? '') : '';
+                                $ind_ce = $session ? ($session->individual_ce_credits ?? 2) : 2;
+                                $ind_product = $session ? ($session->individual_product_id ?? '') : '';
+                                $ind_sold = $session ? (int) ($session->individual_sold_count ?? 0) : 0;
+                                $f = 'gps_sessions[' . $i . ']';
+                                $k = 'gps-se-' . $i;
+                                if (!$session) {
+                                    $state = 'is-empty';
+                                } elseif ((int) $session->id === $next_id) {
+                                    $state = 'is-next';
+                                } elseif ((string) $session->session_date < $today) {
+                                    $state = 'is-held';
+                                } else {
+                                    $state = 'is-upcoming';
+                                }
+                                $ind_text = $ind_enabled
+                                    ? trim(($money($ind_price) ?: __('no price', 'gps-courses')) . ' · ' . rtrim(rtrim(number_format((float) $ind_ce, 2, '.', ''), '0'), '.') . ' CE')
+                                    : __('Off', 'gps-courses');
+                                ?>
+                                <div class="gps-se-session <?php echo esc_attr($state); ?>" role="group" aria-labelledby="<?php echo esc_attr($k); ?>-h">
+                                    <span class="gps-se-session__n" id="<?php echo esc_attr($k); ?>-h"><span class="screen-reader-text"><?php esc_html_e('Session', 'gps-courses'); ?> </span><?php echo (int) $i; ?></span>
+                                    <div class="gps-set-field gps-se-f-date">
+                                        <label for="<?php echo esc_attr($k); ?>-date"><?php esc_html_e('Date', 'gps-courses'); ?></label>
+                                        <input type="date" id="<?php echo esc_attr($k); ?>-date" name="<?php echo esc_attr($f); ?>[date]" value="<?php echo $session ? esc_attr($session->session_date) : ''; ?>" required>
+                                    </div>
+                                    <div class="gps-se-f-times">
+                                        <div class="gps-set-field">
+                                            <label for="<?php echo esc_attr($k); ?>-start"><?php esc_html_e('Start', 'gps-courses'); ?></label>
+                                            <input type="time" id="<?php echo esc_attr($k); ?>-start" name="<?php echo esc_attr($f); ?>[time_start]" value="<?php echo $session ? esc_attr($session->session_time_start) : '18:00'; ?>">
+                                        </div>
+                                        <div class="gps-set-field">
+                                            <label for="<?php echo esc_attr($k); ?>-end"><?php esc_html_e('End', 'gps-courses'); ?></label>
+                                            <input type="time" id="<?php echo esc_attr($k); ?>-end" name="<?php echo esc_attr($f); ?>[time_end]" value="<?php echo $session ? esc_attr($session->session_time_end) : '20:00'; ?>">
+                                        </div>
+                                    </div>
+                                    <div class="gps-set-field gps-se-f-topic">
+                                        <label for="<?php echo esc_attr($k); ?>-topic"><?php esc_html_e('Topic', 'gps-courses'); ?></label>
+                                        <input type="text" id="<?php echo esc_attr($k); ?>-topic" name="<?php echo esc_attr($f); ?>[topic]" value="<?php echo $session ? esc_attr($session->topic) : ''; ?>" placeholder="<?php esc_attr_e('Session topic...', 'gps-courses'); ?>">
+                                        <input type="hidden" name="<?php echo esc_attr($f); ?>[id]" value="<?php echo $session ? esc_attr($session->id) : ''; ?>">
+                                    </div>
+                                    <div class="gps-set-field gps-se-f-ind">
+                                        <span class="gps-set-label" id="<?php echo esc_attr($k); ?>-indl"><?php esc_html_e('Individual ticket', 'gps-courses'); ?></span>
+                                        <label class="gps-se-toggle">
+                                            <input type="checkbox" name="<?php echo esc_attr($f); ?>[individual_enabled]" value="1" <?php checked($ind_enabled, 1); ?> data-gps-ind aria-controls="<?php echo esc_attr($k); ?>-ind" aria-describedby="<?php echo esc_attr($k); ?>-indl">
+                                            <span data-gps-ind-text><?php echo esc_html($ind_text); ?></span>
+                                            <span class="screen-reader-text"><?php
+                                                /* translators: %d: session number */
+                                                echo esc_html(sprintf(__('Sell session %d on its own', 'gps-courses'), $i));
+                                            ?></span>
+                                        </label>
+                                    </div>
+                                    <div class="gps-se-ind" id="<?php echo esc_attr($k); ?>-ind" data-gps-ind-fields<?php echo $ind_enabled ? '' : ' hidden'; ?>>
+                                        <div class="gps-set-field">
+                                            <label for="<?php echo esc_attr($k); ?>-price"><?php esc_html_e('Ticket price', 'gps-courses'); ?></label>
+                                            <input type="number" step="0.01" min="0" id="<?php echo esc_attr($k); ?>-price" name="<?php echo esc_attr($f); ?>[individual_price]" value="<?php echo esc_attr($ind_price); ?>" placeholder="$" data-gps-ind-price>
+                                        </div>
+                                        <div class="gps-set-field">
+                                            <label for="<?php echo esc_attr($k); ?>-ce"><?php esc_html_e('CE credits', 'gps-courses'); ?></label>
+                                            <input type="number" step="0.5" min="0" id="<?php echo esc_attr($k); ?>-ce" name="<?php echo esc_attr($f); ?>[individual_ce_credits]" value="<?php echo esc_attr($ind_ce); ?>" data-gps-ind-ce>
+                                        </div>
+                                        <div class="gps-set-field gps-se-ind__product">
+                                            <label for="<?php echo esc_attr($k); ?>-product"><?php esc_html_e('Ticket product', 'gps-courses'); ?></label>
+                                            <select id="<?php echo esc_attr($k); ?>-product" name="<?php echo esc_attr($f); ?>[individual_product_id]">
+                                                <option value=""><?php _e('— None —','gps-courses'); ?></option>
+                                                <?php foreach ($products as $p) : ?>
+                                                    <option value="<?php echo esc_attr($p->get_id()); ?>" <?php selected($ind_product, $p->get_id()); ?>><?php echo esc_html($p->get_name()); ?> (#<?php echo (int) $p->get_id(); ?>)</option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="gps-se-ind__sold<?php echo $ind_sold > 0 ? ' has-sales' : ''; ?>">
+                                            <span class="gps-set-label"><?php esc_html_e('Sold', 'gps-courses'); ?></span>
+                                            <span class="gps-se-ind__soldn"><?php echo (int) $ind_sold; ?></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php endfor; ?>
+                        </div>
+                        <p class="gps-set-help"><?php esc_html_e('Every date is required. Sessions run 6:00 PM – 8:00 PM at the GPS Dental Training Center; certificates are issued on June 30 and December 31.', 'gps-courses'); ?></p>
+                    </section>
+                </div>
 
-                <p>
-                    <label><?php _e('Status','gps-courses'); ?></label>
-                    <select name="gps_seminar_status">
-                        <option value="upcoming" <?php selected($status, 'upcoming'); ?>><?php _e('Upcoming','gps-courses'); ?></option>
-                        <option value="active" <?php selected($status, 'active'); ?>><?php _e('Active','gps-courses'); ?></option>
-                        <option value="completed" <?php selected($status, 'completed'); ?>><?php _e('Completed','gps-courses'); ?></option>
-                        <option value="cancelled" <?php selected($status, 'cancelled'); ?>><?php _e('Cancelled','gps-courses'); ?></option>
-                    </select>
-                </p>
+                <aside class="gps-se-aside" aria-label="<?php esc_attr_e('Save and promotion', 'gps-courses'); ?>">
+                    <section class="gps-set-card gps-se-card gps-se-card--side" aria-labelledby="gps-se-save-h">
+                        <div class="gps-set-card__head"><h2 id="gps-se-save-h"><?php esc_html_e('Save', 'gps-courses'); ?></h2></div>
+                        <?php if (!$is_new && 'publish' !== $post->post_status) : ?>
+                            <p class="gps-se-note"><?php esc_html_e('Draft: not on the site until you publish it.', 'gps-courses'); ?></p>
+                        <?php endif; ?>
+                        <div class="gps-se-save" data-gps-save-slot></div>
+                        <div class="gps-se-preview" data-gps-preview-slot></div>
+                        <p class="gps-se-muted"><?php esc_html_e('Changing a date moves that session for everyone enrolled.', 'gps-courses'); ?></p>
+                        <details class="gps-se-more" data-gps-more hidden>
+                            <summary><?php esc_html_e('More options', 'gps-courses'); ?></summary>
+                            <div class="gps-se-more__body" data-gps-misc-slot></div>
+                        </details>
+                        <div class="gps-se-save__meta">
+                            <?php if (!$is_new && current_user_can('delete_post', $id) && 'trash' !== $post->post_status) : ?>
+                                <a class="gps-se-trash" href="<?php echo esc_url(get_delete_post_link($id)); ?>"><?php esc_html_e('Move to trash', 'gps-courses'); ?></a>
+                            <?php endif; ?>
+                            <span class="gps-se-muted"><?php
+                            if ($is_new) {
+                                esc_html_e('Not saved yet', 'gps-courses');
+                            } else {
+                                /* translators: %s: date and time */
+                                echo esc_html(sprintf(__('Last saved %s', 'gps-courses'), date_i18n(get_option('date_format') . ' ' . get_option('time_format'), strtotime($post->post_modified))));
+                            }
+                            ?></span>
+                        </div>
+                    </section>
+                    <div class="gps-se-qr" data-gps-qr-slot></div>
+                </aside>
             </div>
         </div>
         <?php
     }
 
-    public static function render_seminar_sessions_meta($post) {
-        global $wpdb;
-
-        // Get existing sessions from database
-        $sessions = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gps_seminar_sessions WHERE seminar_id = %d ORDER BY session_number ASC",
-            $post->ID
-        ));
-
-        // Convert to array indexed by session number
-        $sessions_data = [];
-        foreach ($sessions as $session) {
-            $sessions_data[$session->session_number] = $session;
-        }
-        ?>
-        <style>
-            .gps-sessions-table { width: 100%; border-collapse: collapse; }
-            .gps-sessions-table th, .gps-sessions-table td { padding: 10px; border: 1px solid #ddd; text-align: left; }
-            .gps-sessions-table th { background: #f5f5f5; font-weight: 600; }
-            .gps-sessions-table input[type="date"], .gps-sessions-table input[type="time"], .gps-sessions-table input[type="text"] { width: 100%; }
-            .gps-sessions-help { background: #f0f0f1; padding: 15px; margin-bottom: 20px; border-left: 4px solid #2271b1; }
-        </style>
-
-        <div class="gps-sessions-help">
-            <strong><?php _e('Session Schedule Instructions:','gps-courses'); ?></strong>
-            <ul style="margin: 10px 0 0 20px;">
-                <li><?php _e('Configure all 10 sessions for this seminar cycle','gps-courses'); ?></li>
-                <li><?php _e('Each session awards 2 CE credits automatically upon check-in','gps-courses'); ?></li>
-                <li><?php _e('Sessions run from 6:00 PM - 8:00 PM at GPS Dental Training Center','gps-courses'); ?></li>
-                <li><?php _e('Certificates are issued bi-annually on June 30 and December 31','gps-courses'); ?></li>
-            </ul>
-        </div>
-
-        <?php
-        // Get WooCommerce products for individual session dropdown
-        $wc_products = wc_get_products(['limit' => -1, 'status' => 'publish', 'orderby' => 'title', 'order' => 'ASC']);
-        ?>
-        <table class="gps-sessions-table">
-            <thead>
-                <tr>
-                    <th style="width: 60px;"><?php _e('Session #','gps-courses'); ?></th>
-                    <th style="width: 130px;"><?php _e('Date','gps-courses'); ?></th>
-                    <th style="width: 90px;"><?php _e('Start','gps-courses'); ?></th>
-                    <th style="width: 90px;"><?php _e('End','gps-courses'); ?></th>
-                    <th><?php _e('Topic','gps-courses'); ?></th>
-                    <th style="width: 60px; text-align: center;"><?php _e('Sell Individually','gps-courses'); ?></th>
-                    <th style="width: 90px;"><?php _e('Ind. Price','gps-courses'); ?></th>
-                    <th style="width: 70px;"><?php _e('Ind. CE','gps-courses'); ?></th>
-                    <th style="width: 160px;"><?php _e('Ind. Product','gps-courses'); ?></th>
-                    <th style="width: 50px; text-align: center;"><?php _e('Sold','gps-courses'); ?></th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php for ($i = 1; $i <= 10; $i++):
-                    $session = $sessions_data[$i] ?? null;
-                    $ind_enabled = $session ? (int)($session->individual_sales_enabled ?? 0) : 0;
-                    $ind_price = $session ? ($session->individual_price ?? '') : '';
-                    $ind_ce = $session ? ($session->individual_ce_credits ?? 2) : 2;
-                    $ind_product = $session ? ($session->individual_product_id ?? '') : '';
-                    $ind_sold = $session ? (int)($session->individual_sold_count ?? 0) : 0;
-                ?>
-                <tr>
-                    <td><strong><?php echo $i; ?></strong></td>
-                    <td>
-                        <input type="date"
-                               name="gps_sessions[<?php echo $i; ?>][date]"
-                               value="<?php echo $session ? esc_attr($session->session_date) : ''; ?>"
-                               required>
-                    </td>
-                    <td>
-                        <input type="time"
-                               name="gps_sessions[<?php echo $i; ?>][time_start]"
-                               value="<?php echo $session ? esc_attr($session->session_time_start) : '18:00'; ?>">
-                    </td>
-                    <td>
-                        <input type="time"
-                               name="gps_sessions[<?php echo $i; ?>][time_end]"
-                               value="<?php echo $session ? esc_attr($session->session_time_end) : '20:00'; ?>">
-                    </td>
-                    <td>
-                        <input type="text"
-                               name="gps_sessions[<?php echo $i; ?>][topic]"
-                               value="<?php echo $session ? esc_attr($session->topic) : ''; ?>"
-                               placeholder="<?php _e('Session topic...','gps-courses'); ?>">
-                        <input type="hidden"
-                               name="gps_sessions[<?php echo $i; ?>][id]"
-                               value="<?php echo $session ? esc_attr($session->id) : ''; ?>">
-                    </td>
-                    <td style="text-align: center;">
-                        <input type="checkbox"
-                               name="gps_sessions[<?php echo $i; ?>][individual_enabled]"
-                               value="1"
-                               <?php checked($ind_enabled, 1); ?>>
-                    </td>
-                    <td>
-                        <input type="number" step="0.01" min="0"
-                               name="gps_sessions[<?php echo $i; ?>][individual_price]"
-                               value="<?php echo esc_attr($ind_price); ?>"
-                               placeholder="$" style="width: 100%;">
-                    </td>
-                    <td>
-                        <input type="number" step="0.5" min="0"
-                               name="gps_sessions[<?php echo $i; ?>][individual_ce_credits]"
-                               value="<?php echo esc_attr($ind_ce); ?>"
-                               style="width: 100%;">
-                    </td>
-                    <td>
-                        <select name="gps_sessions[<?php echo $i; ?>][individual_product_id]" style="width: 100%;">
-                            <option value=""><?php _e('— None —','gps-courses'); ?></option>
-                            <?php foreach ($wc_products as $product): ?>
-                                <option value="<?php echo esc_attr($product->get_id()); ?>" <?php selected($ind_product, $product->get_id()); ?>>
-                                    <?php echo esc_html($product->get_name()); ?> (#<?php echo $product->get_id(); ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </td>
-                    <td style="text-align: center; font-weight: bold; color: <?php echo $ind_sold > 0 ? '#10b981' : '#94a3b8'; ?>;">
-                        <?php echo $ind_sold; ?>
-                    </td>
-                </tr>
-                <?php endfor; ?>
-            </tbody>
-        </table>
-        <?php
+    /** The program editor draws its own two columns: one WordPress column. */
+    public static function seminar_screen_layout() {
+        return 1;
     }
 
     public static function save_seminar_meta($post_id) {
@@ -1136,6 +1213,7 @@ class Posttypes {
      */
     public static function event_screen_layout_columns($columns) {
         $columns['gps_event'] = 2;
+        $columns['gps_seminar'] = 1;
         return $columns;
     }
 

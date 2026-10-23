@@ -841,11 +841,101 @@
     };
 
     /**
+     * Overview, Registrants, Waitlist and Reports in the GPS admin look
+     * (#gps-settings.gps-sm). Filters submit on change, "Resend QR" asks
+     * first, and the waitlist buttons send the same requests as before
+     * (gps_notify_waitlist / gps_remove_from_waitlist with gps_courses_nonce).
+     */
+    const GPS_SeminarScreens = {
+
+        init: function() {
+            const $app = $('#gps-settings.gps-sm');
+            if (!$app.length) {
+                return;
+            }
+            $app.addClass('has-js');
+
+            $app.on('change', '[data-gps-autosubmit]', function() {
+                if (this.form) {
+                    this.form.submit();
+                }
+            });
+
+            $app.on('submit', 'form[data-gps-confirm]', function(e) {
+                if (!window.confirm($(this).attr('data-gps-confirm'))) {
+                    e.preventDefault();
+                    return;
+                }
+                $(this).find('button[type="submit"]').prop('disabled', true);
+            });
+
+            this.initWaitlist($app);
+        },
+
+        initWaitlist: function($app) {
+            const cfg = window.gpsSeminars || {};
+            const t = cfg.i18n || {};
+            const url = cfg.ajax_url || window.ajaxurl;
+
+            function send($btn, data, busy, idle) {
+                const label = $btn.html();
+                $btn.prop('disabled', true).text(busy);
+                $.ajax({
+                    url: url,
+                    method: 'POST',
+                    data: $.extend(data, { nonce: cfg.courses_nonce }),
+                    success: function(response) {
+                        const msg = response && response.data && response.data.message ? response.data.message : '';
+                        if (response && response.success) {
+                            if (msg) {
+                                alert(msg);
+                            }
+                            location.reload();
+                        } else {
+                            alert(msg || t.error);
+                            $btn.prop('disabled', false).html(label);
+                        }
+                    },
+                    error: function() {
+                        alert(t.error);
+                        $btn.prop('disabled', false).html(label);
+                    }
+                });
+            }
+
+            // Notify next person on waitlist
+            $app.on('click', '.gps-notify-next-waitlist', function() {
+                if (!confirm(t.notify_next_confirm)) {
+                    return;
+                }
+                send($(this), { action: 'gps_notify_waitlist', seminar_id: $(this).data('seminar-id') }, t.notifying);
+            });
+
+            // Notify from a waiting row (the server notifies the next person in line)
+            $app.on('click', '.gps-notify-waitlist-entry', function() {
+                if (!confirm(t.notify_confirm)) {
+                    return;
+                }
+                send($(this), { action: 'gps_notify_waitlist', seminar_id: $(this).data('seminar-id') }, t.notifying);
+            });
+
+            // Remove from waitlist
+            $app.on('click', '.gps-remove-waitlist', function() {
+                if (!confirm(t.remove_confirm)) {
+                    return;
+                }
+                send($(this), { action: 'gps_remove_from_waitlist', waitlist_id: $(this).data('waitlist-id') }, t.removing);
+            });
+        }
+    };
+
+    /**
      * Initialize on document ready
      */
     $(document).ready(function() {
         GPS_Seminars.init();
         GPS_Reports.init();
+        GPS_SeminarScreens.init();
     });
 
 })(jQuery);

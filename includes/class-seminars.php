@@ -24,6 +24,9 @@ class Seminars {
         add_action('wp_ajax_gps_delete_seminar_session', [__CLASS__, 'ajax_delete_session']);
         add_action('wp_ajax_gps_update_seminar_session', [__CLASS__, 'ajax_update_session']);
         add_action('wp_ajax_gps_get_seminar_stats', [__CLASS__, 'ajax_get_stats']);
+
+        // Registrants › Resend QR (the welcome email with the check-in code)
+        add_action('admin_post_' . self::ACTION_RESEND_QR, [__CLASS__, 'handle_resend_qr']);
     }
 
     /**
@@ -82,8 +85,40 @@ class Seminars {
      * Enqueue admin assets
      */
     public static function enqueue_admin_assets($hook) {
+        // Program editor (post.php / post-new.php for gps_seminar)
+        if (in_array($hook, ['post.php', 'post-new.php'], true)) {
+            $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+            if ($screen && 'gps_seminar' === $screen->post_type) {
+                self::enqueue_look();
+                $ed_css = GPSC_PATH . 'assets/css/admin-seminar-editor.css';
+                $ed_js = GPSC_PATH . 'assets/js/admin-seminar-editor.js';
+                wp_enqueue_style('gps-seminar-editor', GPSC_URL . 'assets/css/admin-seminar-editor.css', ['gps-settings'], file_exists($ed_css) ? (string) filemtime($ed_css) : GPSC_VERSION);
+                // After post.js has bound the Publish box (the buttons are moved, not copied)
+                wp_enqueue_script('gps-seminar-editor', GPSC_URL . 'assets/js/admin-seminar-editor.js', ['jquery', 'post'], file_exists($ed_js) ? (string) filemtime($ed_js) : GPSC_VERSION, true);
+                wp_localize_script('gps-seminar-editor', 'gpsSeminarEditor', [
+                    'currency' => html_entity_decode((string) (function_exists('get_woocommerce_currency_symbol') ? get_woocommerce_currency_symbol() : '$'), ENT_QUOTES, 'UTF-8'),
+                    'i18n' => [
+                        'off'       => __('Off', 'gps-courses'),
+                        'noPrice'   => __('no price', 'gps-courses'),
+                        'publish'   => __('Publish program', 'gps-courses'),
+                        'save'      => __('Update program', 'gps-courses'),
+                        'saveDraft' => __('Save draft', 'gps-courses'),
+                        'untitled'  => __('New program', 'gps-courses'),
+                    ],
+                ]);
+            }
+            return;
+        }
+
         if (strpos($hook, 'gps-seminar') === false) {
             return;
+        }
+
+        // Overview, Registrants, Waitlist and Reports: the GPS admin look
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        $look = in_array($page, self::LOOK_PAGES, true);
+        if ($look) {
+            self::enqueue_look();
         }
 
         // Check if CSS file exists before enqueuing
@@ -92,8 +127,8 @@ class Seminars {
             wp_enqueue_style(
                 'gps-seminars-admin',
                 GPSC_URL . 'assets/css/admin-seminars.css',
-                [],
-                GPSC_VERSION
+                $look ? ['gps-settings'] : [],
+                (string) filemtime($css_path)
             );
         }
 
@@ -159,14 +194,22 @@ class Seminars {
                 'gps-seminars-admin',
                 GPSC_URL . 'assets/js/admin-seminars.js',
                 $dependencies,
-                GPSC_VERSION,
+                (string) filemtime($js_path),
                 true
             );
 
             wp_localize_script('gps-seminars-admin', 'gpsSeminars', [
                 'ajax_url' => admin_url('admin-ajax.php'),
                 'nonce' => wp_create_nonce('gps_seminars_nonce'),
+                // Waitlist actions (gps_notify_waitlist / gps_remove_from_waitlist) check this one
+                'courses_nonce' => 'gps-seminar-waitlist' === $page ? wp_create_nonce('gps_courses_nonce') : '',
                 'i18n' => [
+                    'notify_next_confirm' => __('Notify the next person on the waitlist?', 'gps-courses'),
+                    'notify_confirm' => __('Notify this person?', 'gps-courses'),
+                    'remove_confirm' => __('Remove this person from the waitlist?', 'gps-courses'),
+                    'notifying' => __('Notifying...', 'gps-courses'),
+                    'removing' => __('Removing...', 'gps-courses'),
+                    'error' => __('An error occurred. Please try again.', 'gps-courses'),
                     'starting' => __('Starting...', 'gps-courses'),
                     'start_camera' => __('Start Camera Scanner', 'gps-courses'),
                     'stop_camera' => __('Stop Camera', 'gps-courses'),
@@ -179,6 +222,13 @@ class Seminars {
                 ],
             ]);
         }
+    }
+
+    /** Inter + the Settings look (admin-settings.css, #gps-settings). */
+    public static function enqueue_look() {
+        $set_css = GPSC_PATH . 'assets/css/admin-settings.css';
+        wp_enqueue_style('gps-sm-font', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap', [], null);
+        wp_enqueue_style('gps-settings', GPSC_URL . 'assets/css/admin-settings.css', ['gps-sm-font'], file_exists($set_css) ? (string) filemtime($set_css) : GPSC_VERSION);
     }
 
     /**
@@ -439,395 +489,672 @@ class Seminars {
         ]);
     }
 
+    /* ============================================================
+     * Shared bits of the Seminars screens (GPS admin look)
+     * ============================================================ */
+
+    /** Admin pages drawn in the GPS admin look (#gps-settings.gps-sm). */
+    const LOOK_PAGES = ['gps-seminars', 'gps-seminar-registrants', 'gps-seminar-waitlist', 'gps-seminar-reports'];
+
+    /** admin-post.php action of the Registrants "Resend QR" button. */
+    const ACTION_RESEND_QR = 'gps_seminar_resend_qr';
+
     /**
-     * Render seminars list page
+     * Published programs, the current one first: a program whose sessions
+     * run through today, then one marked Active, then one with sessions still
+     * to come, then the rest; newest year first inside each group.
+     *
+     * @return array<int,array{id:int,title:string,year:string,capacity:int,enrolled:int,status:string,first:string,last:string,count:int,held:int}>
+     */
+    public static function programs() {
+        global $wpdb;
+
+        // Every published program, with or without a year set
+        $posts = get_posts([
+            'post_type'      => 'gps_seminar',
+            'post_status'    => ['publish', 'future', 'draft', 'pending', 'private'],
+            'posts_per_page' => -1,
+            'orderby'        => 'date',
+            'order'          => 'DESC',
+        ]);
+        if (!$posts) {
+            return [];
+        }
+        $ids = array_map(function ($p) { return (int) $p->ID; }, $posts);
+        $today = current_time('Y-m-d');
+
+        $ranges = [];
+        foreach ((array) $wpdb->get_results($wpdb->prepare(
+            "SELECT seminar_id, MIN(session_date) AS first_date, MAX(session_date) AS last_date, COUNT(*) AS n,
+                    SUM(CASE WHEN session_date < %s THEN 1 ELSE 0 END) AS held
+             FROM {$wpdb->prefix}gps_seminar_sessions
+             WHERE seminar_id IN (" . implode(',', $ids) . ")
+             GROUP BY seminar_id",
+            $today
+        )) as $row) {
+            $ranges[(int) $row->seminar_id] = $row;
+        }
+        $enrolled = [];
+        foreach ((array) $wpdb->get_results(
+            "SELECT seminar_id, COUNT(*) AS n FROM {$wpdb->prefix}gps_seminar_registrations
+             WHERE seminar_id IN (" . implode(',', $ids) . ") AND status IN ('active', 'completed')
+             GROUP BY seminar_id"
+        ) as $row) {
+            $enrolled[(int) $row->seminar_id] = (int) $row->n;
+        }
+
+        $out = [];
+        foreach ($posts as $p) {
+            $id = (int) $p->ID;
+            $r = isset($ranges[$id]) ? $ranges[$id] : null;
+            $status = (string) get_post_meta($id, '_gps_seminar_status', true) ?: 'upcoming';
+            $first = $r ? (string) $r->first_date : '';
+            $last = $r ? (string) $r->last_date : '';
+            $closed = in_array($status, ['completed', 'cancelled'], true);
+            if ('publish' !== $p->post_status) {
+                $rank = 4; // drafts and the like: pickable, never the current program
+            } elseif ($first && $first <= $today && $last >= $today && !$closed) {
+                $rank = 0;
+            } elseif ('active' === $status) {
+                $rank = 1;
+            } elseif ($last && $last >= $today && !$closed) {
+                $rank = 2;
+            } else {
+                $rank = 3;
+            }
+            $out[] = [
+                'id'       => $id,
+                'title'    => '' !== $p->post_title ? $p->post_title : __('(no title)', 'gps-courses'),
+                'year'     => (string) get_post_meta($id, '_gps_seminar_year', true),
+                'capacity' => (int) get_post_meta($id, '_gps_seminar_capacity', true) ?: 50,
+                'enrolled' => isset($enrolled[$id]) ? $enrolled[$id] : 0,
+                'status'   => $status,
+                'first'    => $first,
+                'last'     => $last,
+                'count'    => $r ? (int) $r->n : 0,
+                'held'     => $r ? (int) $r->held : 0,
+                'rank'     => $rank,
+                'draft'    => 'publish' !== $p->post_status,
+            ];
+        }
+        usort($out, function ($a, $b) {
+            if ($a['rank'] !== $b['rank']) {
+                return $a['rank'] - $b['rank'];
+            }
+            if ((int) $a['year'] !== (int) $b['year']) {
+                return (int) $b['year'] - (int) $a['year'];
+            }
+            return $b['id'] - $a['id'];
+        });
+        return $out;
+    }
+
+    /** ID of the program the screens open on (0 when there is none). */
+    public static function current_program_id() {
+        $programs = self::programs();
+        return $programs ? (int) $programs[0]['id'] : 0;
+    }
+
+    /** Edit link of a WooCommerce order, HPOS or posts storage. */
+    public static function order_edit_url($order_id) {
+        $order_id = (int) $order_id;
+        if (!$order_id) {
+            return '';
+        }
+        if (class_exists('\Automattic\WooCommerce\Utilities\OrderUtil') && method_exists('\Automattic\WooCommerce\Utilities\OrderUtil', 'get_order_admin_edit_url')) {
+            return (string) \Automattic\WooCommerce\Utilities\OrderUtil::get_order_admin_edit_url($order_id);
+        }
+        return admin_url('post.php?post=' . $order_id . '&action=edit');
+    }
+
+    /** [tone, label] of a registration status. */
+    public static function registration_pill($status) {
+        $map = [
+            'active'    => ['is-ok', __('Active', 'gps-courses')],
+            'completed' => ['is-info', __('Completed', 'gps-courses')],
+            'on_hold'   => ['is-warn', __('On hold', 'gps-courses')],
+            'cancelled' => ['is-bad', __('Cancelled', 'gps-courses')],
+        ];
+        return isset($map[$status]) ? $map[$status] : ['', ucfirst(str_replace('_', ' ', (string) $status))];
+    }
+
+    /** [tone, label] of a program status (_gps_seminar_status). */
+    public static function program_pill($status) {
+        $map = [
+            'upcoming'  => ['is-info', __('Upcoming', 'gps-courses')],
+            'active'    => ['is-ok', __('Active', 'gps-courses')],
+            'completed' => ['', __('Completed', 'gps-courses')],
+            'cancelled' => ['is-bad', __('Cancelled', 'gps-courses')],
+        ];
+        return isset($map[$status]) ? $map[$status] : ['', ucfirst((string) $status)];
+    }
+
+    protected static function pill_html(array $pill) {
+        return '<span class="gps-sm-pill ' . esc_attr($pill[0]) . '">' . esc_html($pill[1]) . '</span>';
+    }
+
+    protected static function ce_text($n) {
+        return class_exists(__NAMESPACE__ . '\Credits') && method_exists(__NAMESPACE__ . '\Credits', 'format')
+            ? Credits::format((float) $n)
+            : rtrim(rtrim(number_format((float) $n, 2, '.', ''), '0'), '.');
+    }
+
+    protected static function time_text($time) {
+        $time = (string) $time;
+        return '' !== $time ? date_i18n(get_option('time_format') ?: 'g:i A', strtotime('2000-01-01 ' . $time)) : '';
+    }
+
+    /** <option>s of the program select (current program first). */
+    protected static function program_options(array $programs, $selected) {
+        foreach ($programs as $p) {
+            $label = $p['title'] . ($p['year'] && false === strpos($p['title'], $p['year']) ? ' (' . $p['year'] . ')' : '')
+                . ($p['draft'] ? ' ' . __('(draft)', 'gps-courses') : '');
+            echo '<option value="' . (int) $p['id'] . '"' . selected((int) $selected, (int) $p['id'], false) . '>' . esc_html($label) . '</option>';
+        }
+    }
+
+    /** Opening of a screen: .wrap + #gps-settings + header. */
+    protected static function open_screen($class, $title, $lead, $actions_html = '') {
+        ?>
+        <div class="wrap gps-sm-wrap">
+            <div id="gps-settings" class="gps-sm <?php echo esc_attr($class); ?>">
+                <header class="gps-sm-header">
+                    <div class="gps-sm-header__text">
+                        <h1 class="gps-set-h1"><?php echo esc_html($title); ?></h1>
+                        <?php if ('' !== $lead) : ?><p class="gps-sm-lead"><?php echo esc_html($lead); ?></p><?php endif; ?>
+                    </div>
+                    <?php if ('' !== $actions_html) : ?><div class="gps-sm-header__actions"><?php echo $actions_html; // built from escaped parts ?></div><?php endif; ?>
+                </header>
+                <hr class="wp-header-end">
+        <?php
+    }
+
+    protected static function close_screen() {
+        echo '</div></div>';
+    }
+
+    /**
+     * Render seminars overview page (admin.php?page=gps-seminars)
      */
     public static function render_seminars_page() {
         global $wpdb;
 
-        // Get all seminars
-        $seminars = get_posts([
-            'post_type' => 'gps_seminar',
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'orderby' => 'meta_value_num',
-            'meta_key' => '_gps_seminar_year',
-            'order' => 'DESC',
-        ]);
+        $programs = self::programs();
+        $add_url = admin_url('post-new.php?post_type=gps_seminar');
+        $actions = '<a class="gps-set-btn gps-set-btn--primary gps-sm-btn" href="' . esc_url($add_url) . '">' . esc_html__('Add program', 'gps-courses') . '</a>';
 
-        // Calculate overall statistics
-        $total_registrations = (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}gps_seminar_registrations WHERE status IN ('active', 'completed')"
-        );
+        self::open_screen('gps-sm-overview', __('Monthly seminars', 'gps-courses'), __('GPS Dental Study Club: 10 sessions, 2 CE each.', 'gps-courses'), $actions);
 
-        $active_registrations = (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}gps_seminar_registrations WHERE status = 'active'"
-        );
+        if (!$programs) {
+            ?>
+            <section class="gps-set-card gps-sm-card gps-sm-empty">
+                <strong><?php esc_html_e('No programs yet', 'gps-courses'); ?></strong>
+                <span><?php esc_html_e('Create the program, set its 10 sessions and link its WooCommerce product.', 'gps-courses'); ?></span>
+                <a class="gps-set-btn gps-set-btn--primary gps-sm-btn" href="<?php echo esc_url($add_url); ?>"><?php esc_html_e('Add program', 'gps-courses'); ?></a>
+            </section>
+            <?php
+            self::close_screen();
+            return;
+        }
 
-        $total_sessions = (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}gps_seminar_sessions"
-        );
-
-        $total_attendance = (int) $wpdb->get_var(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}gps_seminar_attendance"
-        );
-
-        $total_credits = (int) $wpdb->get_var(
-            "SELECT SUM(credits_awarded) FROM {$wpdb->prefix}gps_seminar_attendance"
-        );
-
-        // Get upcoming sessions
-        $upcoming_sessions = $wpdb->get_results(
-            "SELECT ss.*, p.post_title as seminar_name
-             FROM {$wpdb->prefix}gps_seminar_sessions ss
-             INNER JOIN {$wpdb->prefix}posts p ON ss.seminar_id = p.ID
-             WHERE ss.session_date >= CURDATE()
-             ORDER BY ss.session_date ASC
-             LIMIT 5"
-        );
-
-        // Get recent registrations
-        $recent_registrations = $wpdb->get_results(
-            "SELECT sr.*, u.display_name, u.user_email, p.post_title as seminar_name
+        $cur = $programs[0];
+        $id = (int) $cur['id'];
+        $today = current_time('Y-m-d');
+        $sessions = self::get_sessions($id, 'session_number');
+        $by_number = [];
+        $next = null;
+        foreach ($sessions as $s) {
+            $by_number[(int) $s->session_number] = $s;
+        }
+        foreach (self::get_sessions($id) as $s) { // by date
+            if ((string) $s->session_date >= $today) {
+                $next = $s;
+                break;
+            }
+        }
+        $att = $wpdb->get_row($wpdb->prepare(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(is_makeup), 0) AS makeup, COALESCE(SUM(credits_awarded), 0) AS ce
+             FROM {$wpdb->prefix}gps_seminar_attendance WHERE seminar_id = %d AND attended = 1",
+            $id
+        ));
+        $expected = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}gps_seminar_registrations WHERE seminar_id = %d AND status = 'active'",
+            $id
+        ));
+        $recent = $wpdb->get_results($wpdb->prepare(
+            "SELECT sr.*, u.display_name, u.user_email
              FROM {$wpdb->prefix}gps_seminar_registrations sr
-             LEFT JOIN {$wpdb->prefix}users u ON sr.user_id = u.ID
-             INNER JOIN {$wpdb->prefix}posts p ON sr.seminar_id = p.ID
-             ORDER BY sr.registration_date DESC
-             LIMIT 5"
-        );
-
+             LEFT JOIN {$wpdb->users} u ON sr.user_id = u.ID
+             WHERE sr.seminar_id = %d
+             ORDER BY sr.registration_date DESC, sr.id DESC
+             LIMIT 5",
+            $id
+        ));
+        $fill = $cur['capacity'] > 0 ? min(100, round($cur['enrolled'] * 100 / $cur['capacity'])) : 0;
+        $edit_url = get_edit_post_link($id) ?: admin_url('post.php?post=' . $id . '&action=edit');
+        $reg_url = add_query_arg(['page' => 'gps-seminar-registrants', 'seminar_id' => $id], admin_url('admin.php'));
+        $slots = max(10, $sessions ? max(array_keys($by_number)) : 0);
         ?>
-        <div class="wrap gps-seminars-wrap">
-            <h1><?php _e('Seminars Overview', 'gps-courses'); ?></h1>
-
-            <!-- Quick Actions -->
-            <div style="margin: 20px 0;">
-                <a href="<?php echo admin_url('post-new.php?post_type=gps_seminar'); ?>" class="button button-primary">
-                    <?php _e('Add Seminar', 'gps-courses'); ?>
-                </a>
-                <a href="<?php echo admin_url('edit.php?post_type=gps_seminar'); ?>" class="button">
-                    <?php _e('Manage Seminars', 'gps-courses'); ?>
-                </a>
-                <a href="<?php echo admin_url('admin.php?page=gps-seminar-registrants'); ?>" class="button">
-                    <?php _e('View Registrants', 'gps-courses'); ?>
-                </a>
-                <a href="<?php echo admin_url('admin.php?page=gps-seminar-attendance'); ?>" class="button">
-                    <?php _e('Check-in Session', 'gps-courses'); ?>
-                </a>
-            </div>
-
-            <!-- Statistics Cards -->
-            <div class="gps-dashboard-cards">
-                <div class="gps-card card-primary">
-                    <h3><?php _e('Total Registrations', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_registrations); ?></div>
-                    <div class="card-label"><?php echo $active_registrations; ?> <?php _e('currently active', 'gps-courses'); ?></div>
+        <section class="gps-set-card gps-sm-card gps-sm-program" aria-labelledby="gps-sm-pg-h">
+            <div class="gps-sm-program__head">
+                <div class="gps-sm-program__title">
+                    <span class="gps-set-eyebrow"><?php esc_html_e('Current program', 'gps-courses'); ?></span>
+                    <h2 id="gps-sm-pg-h"><?php echo esc_html($cur['title'] . ($cur['draft'] ? ' ' . __('(draft)', 'gps-courses') : '')); ?></h2>
                 </div>
-
-                <div class="gps-card card-success">
-                    <h3><?php _e('Total Sessions', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_sessions); ?></div>
-                    <div class="card-label"><?php _e('across all seminars', 'gps-courses'); ?></div>
-                </div>
-
-                <div class="gps-card card-info">
-                    <h3><?php _e('Total Attendance', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_attendance); ?></div>
-                    <div class="card-label"><?php _e('check-ins recorded', 'gps-courses'); ?></div>
-                </div>
-
-                <div class="gps-card card-warning">
-                    <h3><?php _e('CE Credits Awarded', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_credits); ?></div>
-                    <div class="card-label"><?php _e('total credits issued', 'gps-courses'); ?></div>
+                <div class="gps-sm-program__actions">
+                    <?php echo self::pill_html(self::program_pill($cur['status'])); ?>
+                    <a class="gps-set-btn gps-set-btn--secondary gps-sm-btn" href="<?php echo esc_url($edit_url); ?>"><?php esc_html_e('Edit program', 'gps-courses'); ?></a>
+                    <a class="gps-set-btn gps-set-btn--secondary gps-sm-btn" href="<?php echo esc_url($reg_url); ?>"><?php esc_html_e('Registrants', 'gps-courses'); ?></a>
                 </div>
             </div>
 
-            <!-- Seminars List -->
-            <div class="gps-seminar-list">
-                <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                    <?php _e('Active Seminars', 'gps-courses'); ?>
-                </h2>
-                <?php if (!empty($seminars)): ?>
-                    <table>
+            <div class="gps-sm-kpis" role="list">
+                <div class="gps-sm-kpi" role="listitem">
+                    <span class="gps-sm-kpi__label"><?php esc_html_e('Enrolled', 'gps-courses'); ?></span>
+                    <span class="gps-sm-kpi__value"><?php echo (int) $cur['enrolled']; ?> <span class="gps-sm-kpi__of"><?php
+                        /* translators: %d: seats */
+                        echo esc_html(sprintf(__('of %d', 'gps-courses'), $cur['capacity']));
+                    ?></span></span>
+                    <span class="gps-sm-bar" aria-hidden="true"><span class="gps-sm-bar__fill" style="width:<?php echo (int) $fill; ?>%"></span></span>
+                </div>
+                <div class="gps-sm-kpi" role="listitem">
+                    <span class="gps-sm-kpi__label"><?php esc_html_e('Sessions held', 'gps-courses'); ?></span>
+                    <span class="gps-sm-kpi__value"><?php echo (int) $cur['held']; ?> <span class="gps-sm-kpi__of"><?php
+                        echo esc_html(sprintf(__('of %d', 'gps-courses'), $slots));
+                    ?></span></span>
+                </div>
+                <div class="gps-sm-kpi" role="listitem">
+                    <span class="gps-sm-kpi__label"><?php esc_html_e('Check-ins', 'gps-courses'); ?></span>
+                    <span class="gps-sm-kpi__value"><?php echo esc_html(number_format_i18n((int) $att->n)); ?></span>
+                    <span class="gps-sm-kpi__sub"><?php
+                        /* translators: %d: makeup check-ins */
+                        echo esc_html(sprintf(_n('%d makeup', '%d makeup', (int) $att->makeup, 'gps-courses'), (int) $att->makeup));
+                    ?></span>
+                </div>
+                <div class="gps-sm-kpi" role="listitem">
+                    <span class="gps-sm-kpi__label"><?php esc_html_e('CE awarded', 'gps-courses'); ?></span>
+                    <span class="gps-sm-kpi__value is-good"><?php echo esc_html(self::ce_text($att->ce)); ?></span>
+                </div>
+            </div>
+
+            <div class="gps-sm-timeline">
+                <h3 class="gps-sm-h3" id="gps-sm-tl-h"><?php esc_html_e('Sessions', 'gps-courses'); ?></h3>
+                <ol class="gps-sm-timeline__list" aria-labelledby="gps-sm-tl-h">
+                    <?php for ($n = 1; $n <= $slots; $n++) :
+                        $s = isset($by_number[$n]) ? $by_number[$n] : null;
+                        if (!$s) {
+                            $state = 'is-none';
+                            $state_label = __('not scheduled', 'gps-courses');
+                        } elseif ($next && (int) $s->id === (int) $next->id) {
+                            $state = 'is-next';
+                            $state_label = (string) $s->session_date === $today ? __('today', 'gps-courses') : __('next', 'gps-courses');
+                        } elseif ((string) $s->session_date < $today) {
+                            $state = 'is-held';
+                            $state_label = __('held', 'gps-courses');
+                        } else {
+                            $state = 'is-upcoming';
+                            $state_label = __('upcoming', 'gps-courses');
+                        }
+                        $date = $s ? date_i18n('M j', strtotime($s->session_date)) : '—';
+                        ?>
+                        <li class="gps-sm-slot <?php echo esc_attr($state); ?>"<?php echo $s && $s->topic ? ' title="' . esc_attr($s->topic) . '"' : ''; ?>>
+                            <strong><?php echo (int) $n; ?></strong>
+                            <span><?php echo esc_html($date); ?></span>
+                            <span class="screen-reader-text"><?php echo esc_html(($s && $s->topic ? $s->topic . ', ' : '') . $state_label); ?></span>
+                        </li>
+                    <?php endfor; ?>
+                </ol>
+                <div class="gps-sm-legend" aria-hidden="true">
+                    <span class="gps-sm-legend__item is-held"><?php esc_html_e('Held', 'gps-courses'); ?></span>
+                    <span class="gps-sm-legend__item is-next"><?php esc_html_e('Next', 'gps-courses'); ?></span>
+                    <span class="gps-sm-legend__item is-upcoming"><?php esc_html_e('Upcoming', 'gps-courses'); ?></span>
+                </div>
+            </div>
+        </section>
+
+        <div class="gps-sm-row">
+            <section class="gps-sm-next" aria-labelledby="gps-sm-nx-h">
+                <?php if ($next) :
+                    $is_today = (string) $next->session_date === $today;
+                    $checkin_url = add_query_arg(['page' => 'gps-seminar-attendance', 'session_id' => (int) $next->id], admin_url('admin.php'));
+                    $bits = [date_i18n('D, M j, Y', strtotime($next->session_date))];
+                    if ($next->session_time_start) {
+                        $bits[] = self::time_text($next->session_time_start);
+                    }
+                    /* translators: %d: people expected */
+                    $bits[] = sprintf(_n('%d expected', '%d expected', $expected, 'gps-courses'), $expected);
+                    ?>
+                    <span class="gps-sm-next__eyebrow"><?php echo esc_html($is_today ? __('Today', 'gps-courses') : __('Next session', 'gps-courses')); ?></span>
+                    <h2 id="gps-sm-nx-h"><?php
+                        /* translators: %d: session number */
+                        echo esc_html(sprintf(__('Session %d', 'gps-courses'), (int) $next->session_number) . ($next->topic ? ' · ' . $next->topic : ''));
+                    ?></h2>
+                    <span class="gps-sm-next__meta"><?php echo esc_html(implode(' · ', $bits)); ?></span>
+                    <a class="gps-sm-next__btn" href="<?php echo esc_url($checkin_url); ?>"><?php esc_html_e('Open check-in', 'gps-courses'); ?></a>
+                <?php else : ?>
+                    <span class="gps-sm-next__eyebrow"><?php esc_html_e('Next session', 'gps-courses'); ?></span>
+                    <h2 id="gps-sm-nx-h"><?php esc_html_e('No sessions ahead', 'gps-courses'); ?></h2>
+                    <span class="gps-sm-next__meta"><?php echo esc_html($sessions ? __('Every session of this program has taken place.', 'gps-courses') : __('Add the session dates to the program.', 'gps-courses')); ?></span>
+                    <a class="gps-sm-next__btn" href="<?php echo esc_url($edit_url); ?>"><?php esc_html_e('Edit program', 'gps-courses'); ?></a>
+                <?php endif; ?>
+            </section>
+
+            <section class="gps-set-card gps-sm-card gps-sm-recent" aria-labelledby="gps-sm-rr-h">
+                <div class="gps-sm-card__head">
+                    <h2 id="gps-sm-rr-h"><?php esc_html_e('Latest registrations', 'gps-courses'); ?></h2>
+                    <a class="gps-sm-link" href="<?php echo esc_url($reg_url); ?>"><?php esc_html_e('All registrants', 'gps-courses'); ?></a>
+                </div>
+                <?php if ($recent) : ?>
+                    <ul class="gps-sm-people">
+                        <?php foreach ($recent as $reg) : ?>
+                            <li>
+                                <span class="gps-sm-people__who">
+                                    <strong><?php echo esc_html($reg->display_name ?: __('Guest', 'gps-courses')); ?></strong>
+                                    <span class="gps-sm-sub"><?php echo esc_html((string) $reg->user_email); ?></span>
+                                </span>
+                                <span class="gps-sm-people__meta">
+                                    <span class="gps-sm-sub"><?php echo esc_html($reg->registration_date ? date_i18n('M j, Y', strtotime($reg->registration_date)) : '—'); ?></span>
+                                    <?php echo self::pill_html(self::registration_pill($reg->status)); ?>
+                                </span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php else : ?>
+                    <p class="gps-sm-muted"><?php esc_html_e('No registrations yet.', 'gps-courses'); ?></p>
+                <?php endif; ?>
+            </section>
+        </div>
+
+        <?php if (count($programs) > 1) : ?>
+            <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-op-h">
+                <div class="gps-sm-card__head">
+                    <h2 id="gps-sm-op-h"><?php esc_html_e('Other programs', 'gps-courses'); ?></h2>
+                    <a class="gps-sm-link" href="<?php echo esc_url(admin_url('edit.php?post_type=gps_seminar')); ?>"><?php esc_html_e('All programs', 'gps-courses'); ?></a>
+                </div>
+                <div class="gps-sm-scroll" tabindex="0" role="region" aria-labelledby="gps-sm-op-h">
+                    <table class="gps-sm-table gps-sm-table--compact">
                         <thead>
                             <tr>
-                                <th><?php _e('Seminar', 'gps-courses'); ?></th>
-                                <th><?php _e('Year', 'gps-courses'); ?></th>
-                                <th><?php _e('Enrollment', 'gps-courses'); ?></th>
-                                <th><?php _e('Capacity', 'gps-courses'); ?></th>
-                                <th><?php _e('Sessions', 'gps-courses'); ?></th>
-                                <th><?php _e('Actions', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Program', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Enrolled', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Sessions held', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($seminars as $seminar):
-                                $year = get_post_meta($seminar->ID, '_gps_seminar_year', true);
-                                $capacity = (int) get_post_meta($seminar->ID, '_gps_seminar_capacity', true) ?: 50;
-                                $enrolled = self::get_enrollment_count($seminar->ID);
-                                $sessions = self::get_sessions($seminar->ID);
-                                $percentage = $capacity > 0 ? ($enrolled / $capacity) * 100 : 0;
-                                $progress_class = $percentage < 50 ? 'progress-low' : ($percentage < 80 ? 'progress-medium' : 'progress-high');
-                            ?>
+                            <?php foreach (array_slice($programs, 1) as $p) : ?>
                                 <tr>
                                     <td>
-                                        <strong><?php echo esc_html($seminar->post_title); ?></strong>
+                                        <span class="gps-sm-name"><?php echo esc_html($p['title'] . ($p['draft'] ? ' ' . __('(draft)', 'gps-courses') : '')); ?></span>
+                                        <?php if ($p['year']) : ?><span class="gps-sm-sub"><?php echo esc_html($p['year']); ?></span><?php endif; ?>
                                     </td>
-                                    <td><?php echo esc_html($year); ?></td>
-                                    <td>
-                                        <strong><?php echo $enrolled; ?></strong> / <?php echo $capacity; ?>
-                                        <div class="progress-bar">
-                                            <div class="progress-bar-fill <?php echo $progress_class; ?>"
-                                                 style="width: <?php echo min(100, $percentage); ?>%"></div>
+                                    <td><?php echo esc_html(sprintf(
+                                        /* translators: 1: enrolled, 2: seats */
+                                        __('%1$d of %2$d', 'gps-courses'), $p['enrolled'], $p['capacity'])); ?></td>
+                                    <td><?php echo esc_html(sprintf(__('%1$d of %2$d', 'gps-courses'), $p['held'], $p['count'])); ?></td>
+                                    <td><?php echo self::pill_html(self::program_pill($p['status'])); ?></td>
+                                    <td class="gps-sm-col-actions">
+                                        <div class="gps-sm-actions">
+                                            <a class="gps-sm-action" href="<?php echo esc_url(get_edit_post_link($p['id']) ?: admin_url('post.php?post=' . $p['id'] . '&action=edit')); ?>"><?php esc_html_e('Edit', 'gps-courses'); ?><span class="screen-reader-text"> <?php echo esc_html($p['title']); ?></span></a>
+                                            <a class="gps-sm-action" href="<?php echo esc_url(add_query_arg(['page' => 'gps-seminar-registrants', 'seminar_id' => $p['id']], admin_url('admin.php'))); ?>"><?php esc_html_e('Registrants', 'gps-courses'); ?><span class="screen-reader-text"> — <?php echo esc_html($p['title']); ?></span></a>
                                         </div>
-                                    </td>
-                                    <td>
-                                        <?php
-                                        $available = $capacity - $enrolled;
-                                        echo $available > 0 ? $available : '<span style="color: #dc3232;">Full</span>';
-                                        ?>
-                                    </td>
-                                    <td><?php echo count($sessions); ?> sessions</td>
-                                    <td>
-                                        <a href="<?php echo admin_url('post.php?post=' . $seminar->ID . '&action=edit'); ?>"
-                                           class="button button-small"><?php _e('Edit', 'gps-courses'); ?></a>
-                                        <a href="<?php echo admin_url('admin.php?page=gps-seminar-registrants&seminar_id=' . $seminar->ID); ?>"
-                                           class="button button-small"><?php _e('Registrants', 'gps-courses'); ?></a>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
-                <?php else: ?>
-                    <div style="padding: 40px; text-align: center;">
-                        <p><?php _e('No seminars found.', 'gps-courses'); ?></p>
-                        <a href="<?php echo admin_url('post-new.php?post_type=gps_seminar'); ?>" class="button button-primary">
-                            <?php _e('Create Your First Seminar', 'gps-courses'); ?>
-                        </a>
-                    </div>
-                <?php endif; ?>
-            </div>
-
-            <!-- Two Column Layout -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px;">
-
-                <!-- Upcoming Sessions -->
-                <div class="gps-seminar-list">
-                    <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                        <?php _e('Upcoming Sessions', 'gps-courses'); ?>
-                    </h2>
-                    <?php if (!empty($upcoming_sessions)): ?>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th><?php _e('Session', 'gps-courses'); ?></th>
-                                    <th><?php _e('Date', 'gps-courses'); ?></th>
-                                    <th><?php _e('Topic', 'gps-courses'); ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($upcoming_sessions as $session): ?>
-                                    <tr>
-                                        <td>
-                                            <strong><?php echo esc_html($session->seminar_name); ?></strong><br>
-                                            <small>Session <?php echo $session->session_number; ?></small>
-                                        </td>
-                                        <td>
-                                            <?php echo date('M j, Y', strtotime($session->session_date)); ?><br>
-                                            <small><?php echo date('g:i A', strtotime($session->session_time_start)); ?></small>
-                                        </td>
-                                        <td><?php echo esc_html($session->topic); ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    <?php else: ?>
-                        <div style="padding: 20px;">
-                            <p><?php _e('No upcoming sessions scheduled.', 'gps-courses'); ?></p>
-                        </div>
-                    <?php endif; ?>
                 </div>
+            </section>
+        <?php endif;
 
-                <!-- Recent Registrations -->
-                <div class="gps-seminar-list">
-                    <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                        <?php _e('Recent Registrations', 'gps-courses'); ?>
-                    </h2>
-                    <?php if (!empty($recent_registrations)): ?>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th><?php _e('Participant', 'gps-courses'); ?></th>
-                                    <th><?php _e('Seminar', 'gps-courses'); ?></th>
-                                    <th><?php _e('Date', 'gps-courses'); ?></th>
-                                    <th><?php _e('Status', 'gps-courses'); ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($recent_registrations as $reg): ?>
-                                    <tr>
-                                        <td>
-                                            <strong><?php echo esc_html($reg->display_name ?: 'Guest'); ?></strong><br>
-                                            <small><?php echo esc_html($reg->user_email); ?></small>
-                                        </td>
-                                        <td><?php echo esc_html($reg->seminar_name); ?></td>
-                                        <td><?php echo date('M j, Y', strtotime($reg->registration_date)); ?></td>
-                                        <td>
-                                            <span class="registration-status status-<?php echo esc_attr($reg->status); ?>">
-                                                <?php echo ucfirst($reg->status); ?>
-                                            </span>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    <?php else: ?>
-                        <div style="padding: 20px;">
-                            <p><?php _e('No recent registrations.', 'gps-courses'); ?></p>
-                        </div>
-                    <?php endif; ?>
-                </div>
-
-            </div>
-        </div>
-        <?php
+        self::close_screen();
     }
 
     /**
-     * Render registrants page
+     * Render registrants page (admin.php?page=gps-seminar-registrants)
      */
     public static function render_registrants_page() {
         global $wpdb;
 
-        // Get all seminars
-        $seminars = get_posts([
-            'post_type' => 'gps_seminar',
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'orderby' => 'date',
-            'order' => 'DESC',
-        ]);
-
-        // Get selected seminar
-        $selected_seminar = isset($_GET['seminar_id']) ? (int) $_GET['seminar_id'] : 0;
-
-        // Get registrations for selected seminar
-        $registrations = [];
-        if ($selected_seminar) {
-            $registrations = $wpdb->get_results($wpdb->prepare(
-                "SELECT sr.*, u.display_name, u.user_email
-                 FROM {$wpdb->prefix}gps_seminar_registrations sr
-                 LEFT JOIN {$wpdb->prefix}users u ON sr.user_id = u.ID
-                 WHERE sr.seminar_id = %d
-                 ORDER BY sr.registration_date DESC",
-                $selected_seminar
-            ));
+        $programs = self::programs();
+        $selected = isset($_GET['seminar_id']) ? (int) $_GET['seminar_id'] : 0;
+        $valid = array_map(function ($p) { return (int) $p['id']; }, $programs);
+        if (!in_array($selected, $valid, true)) {
+            $selected = $programs ? (int) $programs[0]['id'] : 0;
         }
+        $statuses = [
+            'active'    => __('Active', 'gps-courses'),
+            'completed' => __('Completed', 'gps-courses'),
+            'on_hold'   => __('On hold', 'gps-courses'),
+            'cancelled' => __('Cancelled', 'gps-courses'),
+        ];
+        $status = isset($_GET['status']) ? sanitize_key(wp_unslash($_GET['status'])) : '';
+        if (!isset($statuses[$status])) {
+            $status = '';
+        }
+        $search = isset($_GET['s']) ? trim(sanitize_text_field(wp_unslash($_GET['s']))) : '';
+
+        $registrations = [];
+        if ($selected) {
+            $sql = "SELECT sr.*, u.display_name, u.user_email
+                    FROM {$wpdb->prefix}gps_seminar_registrations sr
+                    LEFT JOIN {$wpdb->users} u ON sr.user_id = u.ID
+                    WHERE sr.seminar_id = %d";
+            $args = [$selected];
+            if ($status) {
+                $sql .= ' AND sr.status = %s';
+                $args[] = $status;
+            }
+            if ('' !== $search) {
+                $like = '%' . $wpdb->esc_like($search) . '%';
+                $sql .= ' AND (u.display_name LIKE %s OR u.user_email LIKE %s OR sr.qr_code LIKE %s)';
+                array_push($args, $like, $like, $like);
+            }
+            $sql .= ' ORDER BY sr.registration_date DESC, sr.id DESC';
+            $registrations = $wpdb->get_results($wpdb->prepare($sql, $args));
+        }
+
+        $actions = '';
+        if ($selected && class_exists(__NAMESPACE__ . '\Report_Exports')) {
+            // Report_Exports "seminars" dataset for this program, as a CSV download
+            $actions = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="gps-sm-inline">'
+                . '<input type="hidden" name="action" value="' . esc_attr(Report_Exports::ACTION) . '">'
+                . wp_nonce_field(Report_Exports::NONCE, '_wpnonce', true, false)
+                . '<input type="hidden" name="dataset" value="seminars">'
+                . '<input type="hidden" name="scope" value="' . esc_attr('s:' . $selected) . '">'
+                . '<input type="hidden" name="inactive" value="1">'
+                . '<input type="hidden" name="format" value="csv">'
+                . '<button type="submit" class="gps-set-btn gps-set-btn--secondary gps-sm-btn">' . esc_html__('Export CSV', 'gps-courses') . '</button>'
+                . '</form>';
+        }
+
+        self::open_screen('gps-sm-registrants', __('Registrants', 'gps-courses'), __('Who is in the program, how far along they are and their check-in QR.', 'gps-courses'), $actions);
+
+        $flash = '';
+        $flash_bad = false;
+        if (!empty($_GET['qr_sent'])) {
+            $flash = __('Check-in QR sent again: the welcome email with the code went out.', 'gps-courses');
+        } elseif (!empty($_GET['qr_failed'])) {
+            $flash_bad = true;
+            $flash = class_exists(__NAMESPACE__ . '\Email_Catalog') && !Email_Catalog::enabled('seminar_welcome')
+                ? __('Not sent: the "Seminar welcome" email is turned off in Emails.', 'gps-courses')
+                : __('The email could not be sent. Check the email settings and try again.', 'gps-courses');
+        }
+        if ($flash) {
+            echo '<div class="gps-sm-flash' . ($flash_bad ? ' is-warn' : '') . '" role="status">' . esc_html($flash) . '</div>';
+        }
+
+        if (!$programs) {
+            ?>
+            <section class="gps-set-card gps-sm-card gps-sm-empty">
+                <strong><?php esc_html_e('No programs yet', 'gps-courses'); ?></strong>
+                <a class="gps-set-btn gps-set-btn--primary gps-sm-btn" href="<?php echo esc_url(admin_url('post-new.php?post_type=gps_seminar')); ?>"><?php esc_html_e('Add program', 'gps-courses'); ?></a>
+            </section>
+            <?php
+            self::close_screen();
+            return;
+        }
+
+        $upload = wp_upload_dir();
+        $filtered = $status || '' !== $search;
         ?>
-        <div class="wrap">
-            <h1><?php _e('Registrants', 'gps-courses'); ?></h1>
-
-            <div class="tablenav top">
-                <div class="alignleft actions">
-                    <form method="get" action="">
-                        <input type="hidden" name="page" value="gps-seminar-registrants">
-                        <label for="seminar-filter"><?php _e('Filter by Seminar:', 'gps-courses'); ?></label>
-                        <select name="seminar_id" id="seminar-filter" onchange="this.form.submit()">
-                            <option value=""><?php _e('Select a seminar...', 'gps-courses'); ?></option>
-                            <?php foreach ($seminars as $seminar): ?>
-                                <option value="<?php echo $seminar->ID; ?>" <?php selected($selected_seminar, $seminar->ID); ?>>
-                                    <?php echo esc_html($seminar->post_title); ?>
-                                    (<?php echo get_post_meta($seminar->ID, '_gps_seminar_year', true); ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </form>
+        <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-rg-h">
+            <h2 id="gps-sm-rg-h" class="screen-reader-text"><?php esc_html_e('Registrants', 'gps-courses'); ?></h2>
+            <form class="gps-sm-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" role="search" aria-label="<?php esc_attr_e('Filter registrants', 'gps-courses'); ?>">
+                <input type="hidden" name="page" value="gps-seminar-registrants">
+                <div class="gps-set-field gps-sm-filters__program">
+                    <label for="seminar-filter"><?php esc_html_e('Program', 'gps-courses'); ?></label>
+                    <select name="seminar_id" id="seminar-filter" data-gps-autosubmit>
+                        <?php self::program_options($programs, $selected); ?>
+                    </select>
                 </div>
-            </div>
+                <div class="gps-set-field">
+                    <label for="gps-sm-f-status"><?php esc_html_e('Status', 'gps-courses'); ?></label>
+                    <select name="status" id="gps-sm-f-status" data-gps-autosubmit>
+                        <option value=""><?php esc_html_e('Any', 'gps-courses'); ?></option>
+                        <?php foreach ($statuses as $key => $label) : ?>
+                            <option value="<?php echo esc_attr($key); ?>"<?php selected($status, $key); ?>><?php echo esc_html($label); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="gps-set-field gps-sm-filters__search">
+                    <label for="gps-sm-f-search"><?php esc_html_e('Search', 'gps-courses'); ?></label>
+                    <input type="search" name="s" id="gps-sm-f-search" value="<?php echo esc_attr($search); ?>" placeholder="<?php esc_attr_e('Name, email or QR code', 'gps-courses'); ?>">
+                </div>
+                <div class="gps-sm-filters__actions">
+                    <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-sm-btn"><?php esc_html_e('Filter', 'gps-courses'); ?></button>
+                    <?php if ($filtered) : ?>
+                        <a class="gps-sm-link" href="<?php echo esc_url(add_query_arg(['page' => 'gps-seminar-registrants', 'seminar_id' => $selected], admin_url('admin.php'))); ?>"><?php esc_html_e('Reset', 'gps-courses'); ?></a>
+                    <?php endif; ?>
+                </div>
+            </form>
 
-            <?php if ($selected_seminar && !empty($registrations)): ?>
-                <table class="wp-list-table widefat fixed striped">
+            <div class="gps-sm-scroll" tabindex="0" role="region" aria-labelledby="gps-sm-rg-h">
+                <table class="gps-sm-table">
                     <thead>
                         <tr>
-                            <th><?php _e('ID', 'gps-courses'); ?></th>
-                            <th><?php _e('Participant', 'gps-courses'); ?></th>
-                            <th><?php _e('Email', 'gps-courses'); ?></th>
-                            <th><?php _e('QR Code', 'gps-courses'); ?></th>
-                            <th><?php _e('Registration Date', 'gps-courses'); ?></th>
-                            <th><?php _e('Sessions', 'gps-courses'); ?></th>
-                            <th><?php _e('Scans', 'gps-courses'); ?></th>
-                            <th><?php _e('Status', 'gps-courses'); ?></th>
-                            <th><?php _e('Order ID', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Participant', 'gps-courses'); ?></th>
+                            <th scope="col" class="gps-sm-col-progress"><?php esc_html_e('Progress', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('QR code', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Registered', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                            <th scope="col" class="gps-sm-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($registrations as $reg): ?>
-                        <tr>
-                            <td><strong>#<?php echo $reg->id; ?></strong></td>
-                            <td><?php echo esc_html($reg->display_name ?: 'Guest'); ?></td>
-                            <td><?php echo esc_html($reg->user_email); ?></td>
-                            <td>
-                                <code style="font-size: 10px;"><?php echo esc_html($reg->qr_code); ?></code>
-                                <?php if ($reg->qr_code_path): ?>
-                                    <?php
-                                    $upload_dir = wp_upload_dir();
-                                    $qr_url = $upload_dir['baseurl'] . '/' . $reg->qr_code_path;
-                                    ?>
-                                    <br><a href="<?php echo esc_url($qr_url); ?>" target="_blank"><?php _e('View QR', 'gps-courses'); ?></a>
-                                <?php endif; ?>
-                            </td>
-                            <td><?php echo date('M j, Y g:i A', strtotime($reg->registration_date)); ?></td>
-                            <td>
-                                <strong><?php echo $reg->sessions_completed; ?></strong> / 10
-                                <br><small><?php echo $reg->sessions_remaining; ?> remaining</small>
-                            </td>
-                            <td>
-                                <span class="<?php echo $reg->qr_scan_count >= 10 ? 'error' : ''; ?>">
-                                    <?php echo $reg->qr_scan_count; ?> / 10
-                                </span>
-                            </td>
-                            <td>
-                                <span class="status-<?php echo esc_attr($reg->status); ?>">
-                                    <?php echo ucfirst($reg->status); ?>
-                                </span>
-                            </td>
-                            <td>
-                                <?php if ($reg->order_id): ?>
-                                    <a href="<?php echo admin_url('post.php?post=' . $reg->order_id . '&action=edit'); ?>">
-                                        #<?php echo $reg->order_id; ?>
-                                    </a>
-                                <?php else: ?>
-                                    —
-                                <?php endif; ?>
-                            </td>
-                        </tr>
+                        <?php if (!$registrations) : ?>
+                            <tr><td colspan="6" class="gps-sm-empty-row"><?php echo esc_html($filtered ? __('Nobody matches these filters.', 'gps-courses') : __('No registrations for this program yet.', 'gps-courses')); ?></td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($registrations as $reg) :
+                            $name = $reg->display_name ?: __('Guest', 'gps-courses');
+                            $done = (int) $reg->sessions_completed;
+                            $makeup = (int) $reg->makeup_used;
+                            $progress = $makeup > 0
+                                /* translators: 1: sessions done, 2: makeup sessions */
+                                ? sprintf(_n('%1$d of 10 · %2$d makeup', '%1$d of 10 · %2$d makeup', $makeup, 'gps-courses'), $done, $makeup)
+                                /* translators: 1: sessions done, 2: sessions remaining */
+                                : sprintf(__('%1$d of 10 · %2$d remaining', 'gps-courses'), $done, (int) $reg->sessions_remaining);
+                            $scans = (int) $reg->qr_scan_count;
+                            $order_url = $reg->order_id ? self::order_edit_url($reg->order_id) : '';
+                            ?>
+                            <tr>
+                                <td>
+                                    <span class="gps-sm-name"><?php echo esc_html($name); ?></span>
+                                    <span class="gps-sm-sub"><?php echo esc_html((string) $reg->user_email); ?></span>
+                                </td>
+                                <td class="gps-sm-col-progress">
+                                    <span class="gps-sm-progress"><?php echo esc_html($progress); ?></span>
+                                    <span class="gps-sm-bar" aria-hidden="true"><span class="gps-sm-bar__fill" style="width:<?php echo (int) min(100, $done * 10); ?>%"></span></span>
+                                </td>
+                                <td>
+                                    <span class="gps-sm-code"><?php echo esc_html($reg->qr_code ?: '—'); ?></span>
+                                    <span class="gps-sm-sub<?php echo $scans >= 10 ? ' is-bad' : ''; ?>"><?php
+                                        /* translators: %d: scans */
+                                        echo esc_html(sprintf(__('%d scans of 10', 'gps-courses'), $scans));
+                                    ?></span>
+                                </td>
+                                <td>
+                                    <span><?php echo esc_html($reg->registration_date ? date_i18n('M j, Y', strtotime($reg->registration_date)) : '—'); ?></span>
+                                    <?php if ($order_url) : ?>
+                                        <a class="gps-sm-sub gps-sm-orderlink" href="<?php echo esc_url($order_url); ?>"><?php
+                                            /* translators: %d: order ID */
+                                            echo esc_html(sprintf(__('Order #%d', 'gps-courses'), (int) $reg->order_id));
+                                        ?></a>
+                                    <?php else : ?>
+                                        <span class="gps-sm-sub"><?php esc_html_e('No order', 'gps-courses'); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td><?php echo self::pill_html(self::registration_pill($reg->status)); ?></td>
+                                <td class="gps-sm-col-actions">
+                                    <div class="gps-sm-actions">
+                                        <?php if ($reg->qr_code_path) : ?>
+                                            <a class="gps-sm-action" href="<?php echo esc_url($upload['baseurl'] . '/' . $reg->qr_code_path); ?>" target="_blank" rel="noopener"><?php esc_html_e('View QR', 'gps-courses'); ?><span class="screen-reader-text"> — <?php echo esc_html($name); ?> <?php esc_html_e('(opens in a new tab)', 'gps-courses'); ?></span></a>
+                                        <?php endif; ?>
+                                        <?php if ($reg->qr_code && $reg->user_id && 'cancelled' !== $reg->status) : ?>
+                                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="gps-sm-inline" data-gps-confirm="<?php echo esc_attr(sprintf(
+                                                /* translators: %s: participant */
+                                                __('Email the check-in QR to %s again?', 'gps-courses'), $name)); ?>">
+                                                <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION_RESEND_QR); ?>">
+                                                <input type="hidden" name="registration_id" value="<?php echo (int) $reg->id; ?>">
+                                                <input type="hidden" name="status" value="<?php echo esc_attr($status); ?>">
+                                                <input type="hidden" name="s" value="<?php echo esc_attr($search); ?>">
+                                                <?php wp_nonce_field(self::ACTION_RESEND_QR . '_' . (int) $reg->id, '_wpnonce', false); ?>
+                                                <button type="submit" class="gps-sm-action"><?php esc_html_e('Resend QR', 'gps-courses'); ?><span class="screen-reader-text"> — <?php echo esc_html($name); ?></span></button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                            </tr>
                         <?php endforeach; ?>
                     </tbody>
                 </table>
-
-                <p class="description">
-                    <?php printf(__('Showing %d registrations', 'gps-courses'), count($registrations)); ?>
-                </p>
-
-            <?php elseif ($selected_seminar): ?>
-                <div class="notice notice-warning">
-                    <p><?php _e('No registrations found for this seminar.', 'gps-courses'); ?></p>
-                </div>
-            <?php else: ?>
-                <div class="notice notice-info">
-                    <p><?php _e('Please select a seminar to view registrations.', 'gps-courses'); ?></p>
-                </div>
+            </div>
+            <?php if ($registrations) : ?>
+                <p class="gps-sm-muted"><?php
+                    /* translators: %d: registrations */
+                    echo esc_html(sprintf(_n('Showing %d registration', 'Showing %d registrations', count($registrations), 'gps-courses'), count($registrations)));
+                ?></p>
             <?php endif; ?>
-
-            <style>
-                .status-active { color: #46b450; font-weight: 600; }
-                .status-completed { color: #00a0d2; font-weight: 600; }
-                .status-cancelled { color: #dc3232; font-weight: 600; }
-                .tablenav { margin: 20px 0; }
-                .tablenav select { margin-left: 10px; }
-            </style>
-        </div>
+        </section>
         <?php
+        self::close_screen();
+    }
+
+    /**
+     * admin-post.php?action=gps_seminar_resend_qr: send the seminar welcome
+     * email again (Seminar_Notifications::send_registration_confirmation,
+     * the email that carries the check-in QR), then back to Registrants.
+     */
+    public static function handle_resend_qr() {
+        $id = isset($_POST['registration_id']) ? absint($_POST['registration_id']) : 0;
+        if (!$id || !check_admin_referer(self::ACTION_RESEND_QR . '_' . $id)) {
+            wp_die(esc_html__('This link has expired. Go back and try again.', 'gps-courses'), '', ['response' => 403, 'back_link' => true]);
+        }
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to do this', 'gps-courses'), '', ['response' => 403, 'back_link' => true]);
+        }
+        $reg = Seminar_Registrations::get_registration($id);
+        if (!$reg) {
+            wp_die(esc_html__('Registration not found', 'gps-courses'), '', ['response' => 404, 'back_link' => true]);
+        }
+        if ('cancelled' === $reg->status || !$reg->qr_code || !$reg->user_id) {
+            wp_die(esc_html__('This registration is cancelled or has no check-in QR: nothing was sent.', 'gps-courses'), '', ['response' => 400, 'back_link' => true]);
+        }
+        $sent = Seminar_Notifications::send_registration_confirmation((int) $reg->id, (int) $reg->user_id, (int) $reg->seminar_id, (int) $reg->order_id);
+
+        $args = ['page' => 'gps-seminar-registrants', 'seminar_id' => (int) $reg->seminar_id];
+        $status = isset($_POST['status']) ? sanitize_key(wp_unslash($_POST['status'])) : '';
+        $search = isset($_POST['s']) ? sanitize_text_field(wp_unslash($_POST['s'])) : '';
+        if ($status) {
+            $args['status'] = $status;
+        }
+        if ('' !== $search) {
+            $args['s'] = rawurlencode($search);
+        }
+        $args[$sent ? 'qr_sent' : 'qr_failed'] = $id;
+        wp_safe_redirect(add_query_arg($args, admin_url('admin.php')));
+        exit;
     }
 
     /**
@@ -1050,7 +1377,7 @@ class Seminars {
     }
 
     /**
-     * Render reports page
+     * Render reports page (admin.php?page=gps-seminar-reports)
      */
     public static function render_reports_page() {
         global $wpdb;
@@ -1058,14 +1385,8 @@ class Seminars {
         // Get selected seminar or show all
         $selected_seminar = isset($_GET['seminar_id']) ? (int) $_GET['seminar_id'] : 0;
 
-        // Get all seminars for filter
-        $seminars = get_posts([
-            'post_type' => 'gps_seminar',
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'orderby' => 'date',
-            'order' => 'DESC',
-        ]);
+        // Every program for the filter, the current one first
+        $programs = self::programs();
 
         // Build WHERE clause for seminar filter
         $where_clause = $selected_seminar ? "WHERE sr.seminar_id = $selected_seminar" : "";
@@ -1157,225 +1478,191 @@ class Seminars {
             }
         }
 
+        // Exports center (Reports › Exports) with the seminar datasets preselected
+        $export_base = admin_url('admin.php?page=gps-reports&view=exports');
+        $export_scope = $selected_seminar ? 's:' . $selected_seminar : 'all';
+        $share = function ($n) use ($total_registrations) {
+            return $total_registrations > 0 ? round($n / $total_registrations * 100, 1) : 0;
+        };
+
+        self::open_screen('gps-sm-reports', __('Seminar reports', 'gps-courses'), __('Registrations, attendance, CE credits and revenue of the Monthly Seminars.', 'gps-courses'));
         ?>
-        <div class="wrap gps-seminars-wrap">
-            <h1><?php _e('Seminar Reports', 'gps-courses'); ?></h1>
-
-            <!-- Filter -->
-            <div class="tablenav top">
-                <div class="alignleft actions">
-                    <form method="get" action="">
-                        <input type="hidden" name="page" value="gps-seminar-reports">
-                        <label for="seminar-filter"><?php _e('Filter by Seminar:', 'gps-courses'); ?></label>
-                        <select name="seminar_id" id="seminar-filter" onchange="this.form.submit()">
-                            <option value=""><?php _e('All Seminars', 'gps-courses'); ?></option>
-                            <?php foreach ($seminars as $seminar): ?>
-                                <option value="<?php echo $seminar->ID; ?>" <?php selected($selected_seminar, $seminar->ID); ?>>
-                                    <?php echo esc_html($seminar->post_title); ?>
-                                    (<?php echo get_post_meta($seminar->ID, '_gps_seminar_year', true); ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </form>
+        <section class="gps-set-card gps-sm-card gps-sm-card--tight" aria-label="<?php esc_attr_e('Filter', 'gps-courses'); ?>">
+            <form class="gps-sm-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
+                <input type="hidden" name="page" value="gps-seminar-reports">
+                <div class="gps-set-field gps-sm-filters__program">
+                    <label for="seminar-filter"><?php esc_html_e('Program', 'gps-courses'); ?></label>
+                    <select name="seminar_id" id="seminar-filter" data-gps-autosubmit>
+                        <option value=""><?php esc_html_e('All programs', 'gps-courses'); ?></option>
+                        <?php self::program_options($programs, $selected_seminar); ?>
+                    </select>
                 </div>
+                <div class="gps-sm-filters__actions">
+                    <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-sm-btn gps-sm-nojs"><?php esc_html_e('Show', 'gps-courses'); ?></button>
+                </div>
+            </form>
+        </section>
+
+        <section class="gps-sm-kpis gps-sm-kpis--cards" aria-label="<?php esc_attr_e('Key figures', 'gps-courses'); ?>">
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Registrations', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo esc_html(number_format_i18n($total_registrations)); ?></span>
+                <span class="gps-sm-kpi__sub"><?php
+                    /* translators: 1: active, 2: completed */
+                    echo esc_html(sprintf(__('%1$d active · %2$d completed', 'gps-courses'), $active_registrations, $completed_registrations));
+                ?></span>
             </div>
-
-            <!-- Overview Statistics -->
-            <div class="gps-dashboard-cards">
-                <div class="gps-card card-primary">
-                    <h3><?php _e('Total Registrations', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_registrations); ?></div>
-                    <div class="card-label">
-                        <?php echo $active_registrations; ?> active,
-                        <?php echo $completed_registrations; ?> completed
-                    </div>
-                </div>
-
-                <div class="gps-card card-success">
-                    <h3><?php _e('Total Check-ins', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_checkins); ?></div>
-                    <div class="card-label">
-                        <?php echo $makeup_sessions_used; ?> makeup sessions
-                    </div>
-                </div>
-
-                <div class="gps-card card-info">
-                    <h3><?php _e('CE Credits Awarded', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo number_format($total_credits_awarded); ?></div>
-                    <div class="card-label">
-                        <?php printf(__('Avg: %.1f per participant', 'gps-courses'),
-                                     $total_registrations > 0 ? $total_credits_awarded / $total_registrations : 0); ?>
-                    </div>
-                </div>
-
-                <div class="gps-card card-warning">
-                    <h3><?php _e('Total Revenue', 'gps-courses'); ?></h3>
-                    <div class="card-value"><?php echo esc_html(class_exists(__NAMESPACE__ . '\Reports_Dashboard') ? Reports_Dashboard::money($revenue) : '$' . number_format($revenue, 2)); ?></div>
-                    <div class="card-label">
-                        <?php
-                        /* translators: %d: number of paid orders */
-                        echo esc_html(sprintf(_n('From %d paid order, net of refunds', 'From %d paid orders, net of refunds', $paid_orders, 'gps-courses'), $paid_orders));
-                        ?>
-                    </div>
-                </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Check-ins', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo esc_html(number_format_i18n($total_checkins)); ?></span>
+                <span class="gps-sm-kpi__sub"><?php
+                    echo esc_html(sprintf(_n('%d makeup session', '%d makeup sessions', $makeup_sessions_used, 'gps-courses'), $makeup_sessions_used));
+                ?></span>
             </div>
-
-            <!-- Registration Status Breakdown -->
-            <div class="gps-seminar-list">
-                <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                    <?php _e('Registration Status Breakdown', 'gps-courses'); ?>
-                </h2>
-                <div style="padding: 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px;">
-                    <div style="text-align: center;">
-                        <div style="font-size: 48px; font-weight: 700; color: #46b450;">
-                            <?php echo $active_registrations; ?>
-                        </div>
-                        <div style="font-size: 14px; color: #646970; margin-top: 10px;">
-                            <?php _e('Active Registrations', 'gps-courses'); ?>
-                            <div class="progress-bar" style="margin-top: 10px;">
-                                <div class="progress-bar-fill progress-high"
-                                     style="width: <?php echo $total_registrations > 0 ? ($active_registrations / $total_registrations * 100) : 0; ?>%"></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div style="text-align: center;">
-                        <div style="font-size: 48px; font-weight: 700; color: #00a0d2;">
-                            <?php echo $completed_registrations; ?>
-                        </div>
-                        <div style="font-size: 14px; color: #646970; margin-top: 10px;">
-                            <?php _e('Completed Programs', 'gps-courses'); ?>
-                            <div class="progress-bar" style="margin-top: 10px;">
-                                <div class="progress-bar-fill progress-high"
-                                     style="width: <?php echo $total_registrations > 0 ? ($completed_registrations / $total_registrations * 100) : 0; ?>%"></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div style="text-align: center;">
-                        <div style="font-size: 48px; font-weight: 700; color: #dc3232;">
-                            <?php echo $cancelled_registrations; ?>
-                        </div>
-                        <div style="font-size: 14px; color: #646970; margin-top: 10px;">
-                            <?php _e('Cancelled', 'gps-courses'); ?>
-                            <div class="progress-bar" style="margin-top: 10px;">
-                                <div class="progress-bar-fill progress-low"
-                                     style="width: <?php echo $total_registrations > 0 ? ($cancelled_registrations / $total_registrations * 100) : 0; ?>%"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('CE credits awarded', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value is-good"><?php echo esc_html(number_format_i18n($total_credits_awarded)); ?></span>
+                <span class="gps-sm-kpi__sub"><?php
+                    printf(esc_html__('Avg: %.1f per participant', 'gps-courses'), $total_registrations > 0 ? $total_credits_awarded / $total_registrations : 0);
+                ?></span>
             </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Revenue', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo esc_html(class_exists(__NAMESPACE__ . '\Reports_Dashboard') ? Reports_Dashboard::money($revenue) : '$' . number_format($revenue, 2)); ?></span>
+                <span class="gps-sm-kpi__sub"><?php
+                    /* translators: %d: number of paid orders */
+                    echo esc_html(sprintf(_n('From %d paid order, net of refunds', 'From %d paid orders, net of refunds', $paid_orders, 'gps-courses'), $paid_orders));
+                ?></span>
+            </div>
+        </section>
 
-            <!-- Session Attendance Rates -->
-            <?php if (!empty($session_attendance)): ?>
-                <div class="gps-seminar-list">
-                    <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                        <?php _e('Session Attendance Rates', 'gps-courses'); ?>
-                    </h2>
-                    <table>
+        <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-sb-h">
+            <div class="gps-sm-card__head"><h2 id="gps-sm-sb-h"><?php esc_html_e('Registration status', 'gps-courses'); ?></h2></div>
+            <div class="gps-sm-split">
+                <?php foreach ([
+                    [__('Active', 'gps-courses'), $active_registrations, 'is-ok'],
+                    [__('Completed programs', 'gps-courses'), $completed_registrations, 'is-info'],
+                    [__('Cancelled', 'gps-courses'), $cancelled_registrations, 'is-bad'],
+                ] as $part) : ?>
+                    <div class="gps-sm-split__item <?php echo esc_attr($part[2]); ?>">
+                        <span class="gps-sm-split__n"><?php echo esc_html(number_format_i18n($part[1])); ?></span>
+                        <span class="gps-sm-split__label"><?php echo esc_html($part[0]); ?> <span class="gps-sm-sub"><?php echo esc_html($share($part[1]) . '%'); ?></span></span>
+                        <span class="gps-sm-bar" aria-hidden="true"><span class="gps-sm-bar__fill" style="width:<?php echo esc_attr($share($part[1])); ?>%"></span></span>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </section>
+
+        <?php if (!empty($session_attendance)) : ?>
+            <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-sa-h">
+                <div class="gps-sm-card__head"><h2 id="gps-sm-sa-h"><?php esc_html_e('Session attendance', 'gps-courses'); ?></h2></div>
+                <div class="gps-sm-scroll" tabindex="0" role="region" aria-labelledby="gps-sm-sa-h">
+                    <table class="gps-sm-table gps-sm-table--compact">
                         <thead>
                             <tr>
-                                <th><?php _e('Session', 'gps-courses'); ?></th>
-                                <th><?php _e('Date', 'gps-courses'); ?></th>
-                                <th><?php _e('Topic', 'gps-courses'); ?></th>
-                                <th><?php _e('Registrants', 'gps-courses'); ?></th>
-                                <th><?php _e('Checked In', 'gps-courses'); ?></th>
-                                <th><?php _e('Attendance Rate', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Session', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Date', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Topic', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-num"><?php esc_html_e('Registrants', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-num"><?php esc_html_e('Checked in', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-col-progress"><?php esc_html_e('Attendance rate', 'gps-courses'); ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($session_attendance as $session):
+                            <?php foreach ($session_attendance as $session) :
                                 $rate = (float) $session->attendance_rate;
-                                $rate_class = $rate >= 80 ? 'progress-high' : ($rate >= 60 ? 'progress-medium' : 'progress-low');
-                            ?>
+                                $tone = $rate >= 80 ? 'is-ok' : ($rate >= 60 ? 'is-warn' : 'is-bad');
+                                ?>
                                 <tr>
-                                    <td><strong>#<?php echo $session->session_number; ?></strong></td>
-                                    <td><?php echo date('M j, Y', strtotime($session->session_date)); ?></td>
+                                    <td><span class="gps-sm-name">#<?php echo (int) $session->session_number; ?></span></td>
+                                    <td><?php echo esc_html(date_i18n('M j, Y', strtotime($session->session_date))); ?></td>
                                     <td><?php echo esc_html($session->topic); ?></td>
-                                    <td><?php echo $session->total_registrants; ?></td>
-                                    <td><?php echo $session->checked_in; ?></td>
-                                    <td>
-                                        <strong><?php echo $rate; ?>%</strong>
-                                        <div class="progress-bar">
-                                            <div class="progress-bar-fill <?php echo $rate_class; ?>"
-                                                 style="width: <?php echo $rate; ?>%"></div>
-                                        </div>
+                                    <td class="gps-sm-num"><?php echo (int) $session->total_registrants; ?></td>
+                                    <td class="gps-sm-num"><?php echo (int) $session->checked_in; ?></td>
+                                    <td class="gps-sm-col-progress">
+                                        <span class="gps-sm-progress"><strong><?php echo esc_html($rate); ?>%</strong></span>
+                                        <span class="gps-sm-bar" aria-hidden="true"><span class="gps-sm-bar__fill <?php echo esc_attr($tone); ?>" style="width:<?php echo esc_attr(min(100, $rate)); ?>%"></span></span>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
-            <?php endif; ?>
+            </section>
+        <?php endif; ?>
 
-            <!-- Top Participants -->
-            <?php if (!empty($top_participants)): ?>
-                <div class="gps-seminar-list">
-                    <h2 style="padding: 20px; margin: 0; border-bottom: 1px solid #ddd;">
-                        <?php _e('Top Participants', 'gps-courses'); ?>
-                    </h2>
-                    <table>
+        <?php if (!empty($top_participants)) : ?>
+            <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-tp-h">
+                <div class="gps-sm-card__head"><h2 id="gps-sm-tp-h"><?php esc_html_e('Top participants', 'gps-courses'); ?></h2></div>
+                <div class="gps-sm-scroll" tabindex="0" role="region" aria-labelledby="gps-sm-tp-h">
+                    <table class="gps-sm-table gps-sm-table--compact">
                         <thead>
                             <tr>
-                                <th><?php _e('Participant', 'gps-courses'); ?></th>
-                                <th><?php _e('Email', 'gps-courses'); ?></th>
-                                <th><?php _e('Sessions Completed', 'gps-courses'); ?></th>
-                                <th><?php _e('Check-ins', 'gps-courses'); ?></th>
-                                <th><?php _e('CE Credits', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Participant', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-num"><?php esc_html_e('Sessions completed', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-num"><?php esc_html_e('Check-ins', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-num"><?php esc_html_e('CE credits', 'gps-courses'); ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($top_participants as $participant): ?>
+                            <?php foreach ($top_participants as $participant) : ?>
                                 <tr>
-                                    <td><strong><?php echo esc_html($participant->display_name ?: 'Guest'); ?></strong></td>
-                                    <td><?php echo esc_html($participant->user_email); ?></td>
-                                    <td><?php echo $participant->sessions_completed; ?> / 10</td>
-                                    <td><?php echo $participant->total_checkins; ?></td>
-                                    <td><strong><?php echo $participant->total_credits; ?> CE</strong></td>
+                                    <td>
+                                        <span class="gps-sm-name"><?php echo esc_html($participant->display_name ?: __('Guest', 'gps-courses')); ?></span>
+                                        <span class="gps-sm-sub"><?php echo esc_html((string) $participant->user_email); ?></span>
+                                    </td>
+                                    <td class="gps-sm-num"><?php echo esc_html((int) $participant->sessions_completed . ' / 10'); ?></td>
+                                    <td class="gps-sm-num"><?php echo (int) $participant->total_checkins; ?></td>
+                                    <td class="gps-sm-num"><strong><?php echo esc_html(self::ce_text($participant->total_credits) . ' CE'); ?></strong></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
-            <?php endif; ?>
+            </section>
+        <?php endif; ?>
 
-            <!-- Export Options -->
-            <div style="margin: 20px 0; padding: 20px; background: #f6f7f7; border-radius: 8px;">
-                <h3><?php _e('Export Reports', 'gps-courses'); ?></h3>
-                <p><?php _e('Generate detailed reports for analysis:', 'gps-courses'); ?></p>
-                <?php
-                // Exports center (Reports › Exports) with the seminar datasets preselected
-                $export_base = admin_url('admin.php?page=gps-reports&view=exports');
-                $export_scope = $selected_seminar ? 's:' . $selected_seminar : 'all';
-                ?>
-                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminars', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="button button-secondary">
-                    <?php _e('Export All Registrations', 'gps-courses'); ?>
-                </a>
-                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminar_attendance', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="button button-secondary">
-                    <?php _e('Export Attendance Records', 'gps-courses'); ?>
-                </a>
+        <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-ex-h">
+            <div class="gps-sm-card__head">
+                <h2 id="gps-sm-ex-h"><?php esc_html_e('Export', 'gps-courses'); ?></h2>
+                <p><?php esc_html_e('Opens Reports › Exports with the seminar dataset and this program picked.', 'gps-courses'); ?></p>
             </div>
-
-        </div>
+            <div class="gps-sm-actions gps-sm-actions--start">
+                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminars', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="gps-set-btn gps-set-btn--secondary gps-sm-btn"><?php esc_html_e('Export all registrations', 'gps-courses'); ?></a>
+                <a href="<?php echo esc_url(add_query_arg(['dataset' => 'seminar_attendance', 'scope' => rawurlencode($export_scope)], $export_base)); ?>" class="gps-set-btn gps-set-btn--secondary gps-sm-btn"><?php esc_html_e('Export attendance records', 'gps-courses'); ?></a>
+            </div>
+        </section>
         <?php
+        self::close_screen();
+    }
+
+    /** [tone, label] of a waitlist entry status. */
+    protected static function waitlist_pill($status) {
+        $map = [
+            'waiting'   => ['is-info', __('Waiting', 'gps-courses')],
+            'notified'  => ['is-warn', __('Notified', 'gps-courses')],
+            'converted' => ['is-ok', __('Converted', 'gps-courses')],
+            'expired'   => ['is-bad', __('Expired', 'gps-courses')],
+            'cancelled' => ['', __('Cancelled', 'gps-courses')],
+            'removed'   => ['', __('Removed', 'gps-courses')],
+        ];
+        return isset($map[$status]) ? $map[$status] : ['', ucfirst((string) $status)];
     }
 
     /**
-     * Render waitlist management page
+     * Render waitlist management page (admin.php?page=gps-seminar-waitlist).
+     * Same actions as before (gps_notify_waitlist, gps_remove_from_waitlist,
+     * gps_courses_nonce), now bound in admin-seminars.js.
      */
     public static function render_waitlist_page() {
-        global $wpdb;
+        $programs = self::programs();
 
-        // Get all seminars
-        $seminars = get_posts([
-            'post_type' => 'gps_seminar',
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'orderby' => 'date',
-            'order' => 'DESC',
-        ]);
-
-        // Get selected seminar
+        // Get selected seminar (the current program when none is picked)
         $selected_seminar = isset($_GET['seminar_id']) ? (int) $_GET['seminar_id'] : 0;
+        $valid = array_map(function ($p) { return (int) $p['id']; }, $programs);
+        if (!in_array($selected_seminar, $valid, true)) {
+            $selected_seminar = $programs ? (int) $programs[0]['id'] : 0;
+        }
 
         // Get waitlist for selected seminar
         $waitlist_entries = [];
@@ -1383,344 +1670,145 @@ class Seminars {
             $waitlist_entries = Seminar_Waitlist::get_seminar_waitlist($selected_seminar, null); // All statuses
         }
 
-        ?>
-        <div class="wrap">
-            <h1><?php _e('Waitlist', 'gps-courses'); ?></h1>
+        self::open_screen('gps-sm-waitlist', __('Waitlist', 'gps-courses'), __('People waiting for a seat when the program is full.', 'gps-courses'));
 
-            <!-- Seminar Filter -->
-            <div class="gps-filter-bar">
-                <form method="get" action="">
-                    <input type="hidden" name="page" value="gps-seminar-waitlist">
-                    <select name="seminar_id" id="seminar_id" onchange="this.form.submit()">
-                        <option value=""><?php _e('Select a seminar...', 'gps-courses'); ?></option>
-                        <?php foreach ($seminars as $seminar):
-                            $year = get_post_meta($seminar->ID, '_gps_seminar_year', true);
-                            $capacity = (int) get_post_meta($seminar->ID, '_gps_seminar_capacity', true) ?: 50;
-                            $enrolled = self::get_enrollment_count($seminar->ID);
-                            $available = $capacity - $enrolled;
-                            $waitlist_count = Seminar_Waitlist::get_waitlist_count($seminar->ID);
-                        ?>
-                            <option value="<?php echo $seminar->ID; ?>" <?php selected($selected_seminar, $seminar->ID); ?>>
-                                <?php echo esc_html($seminar->post_title . ' (' . $year . ')'); ?>
-                                - <?php echo $enrolled . '/' . $capacity; ?> enrolled
-                                <?php if ($waitlist_count > 0): ?>
-                                    (<?php echo $waitlist_count; ?> waiting)
-                                <?php endif; ?>
-                            </option>
-                        <?php endforeach; ?>
+        if (!$programs) {
+            ?>
+            <section class="gps-set-card gps-sm-card gps-sm-empty">
+                <strong><?php esc_html_e('No programs yet', 'gps-courses'); ?></strong>
+            </section>
+            <?php
+            self::close_screen();
+            return;
+        }
+
+        $capacity = (int) get_post_meta($selected_seminar, '_gps_seminar_capacity', true) ?: 50;
+        $enrolled = self::get_enrollment_count($selected_seminar);
+        $available = $capacity - $enrolled;
+        $is_full = $available <= 0;
+        $waiting = 0;
+        $notified = 0;
+        foreach ($waitlist_entries as $entry) {
+            $waiting += 'waiting' === $entry->status ? 1 : 0;
+            $notified += 'notified' === $entry->status ? 1 : 0;
+        }
+        $fill = $capacity > 0 ? min(100, round($enrolled * 100 / $capacity)) : 0;
+        ?>
+        <section class="gps-set-card gps-sm-card gps-sm-card--tight" aria-label="<?php esc_attr_e('Program', 'gps-courses'); ?>">
+            <form class="gps-sm-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
+                <input type="hidden" name="page" value="gps-seminar-waitlist">
+                <div class="gps-set-field gps-sm-filters__program">
+                    <label for="seminar_id"><?php esc_html_e('Program', 'gps-courses'); ?></label>
+                    <select name="seminar_id" id="seminar_id" data-gps-autosubmit>
+                        <?php self::program_options($programs, $selected_seminar); ?>
                     </select>
-                </form>
+                </div>
+                <div class="gps-sm-filters__actions">
+                    <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-sm-btn gps-sm-nojs"><?php esc_html_e('Show', 'gps-courses'); ?></button>
+                </div>
+            </form>
+        </section>
+
+        <section class="gps-sm-kpis gps-sm-kpis--cards" aria-label="<?php esc_attr_e('Key figures', 'gps-courses'); ?>">
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Enrolled', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo (int) $enrolled; ?> <span class="gps-sm-kpi__of"><?php echo esc_html(sprintf(__('of %d', 'gps-courses'), $capacity)); ?></span></span>
+                <span class="gps-sm-bar" aria-hidden="true"><span class="gps-sm-bar__fill" style="width:<?php echo (int) $fill; ?>%"></span></span>
+            </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Seats left', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value<?php echo $is_full ? ' is-bad' : ' is-good'; ?>"><?php echo $is_full ? esc_html__('Full', 'gps-courses') : (int) $available; ?></span>
+            </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Waiting', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo (int) $waiting; ?></span>
+            </div>
+            <div class="gps-sm-kpi">
+                <span class="gps-sm-kpi__label"><?php esc_html_e('Notified', 'gps-courses'); ?></span>
+                <span class="gps-sm-kpi__value"><?php echo (int) $notified; ?></span>
+                <span class="gps-sm-kpi__sub"><?php esc_html_e('holding a seat offer', 'gps-courses'); ?></span>
+            </div>
+        </section>
+
+        <section class="gps-set-card gps-sm-card" aria-labelledby="gps-sm-wl-h">
+            <div class="gps-sm-card__head">
+                <h2 id="gps-sm-wl-h"><?php esc_html_e('People on the waitlist', 'gps-courses'); ?></h2>
             </div>
 
-            <?php if ($selected_seminar): ?>
-                <?php
-                $seminar = get_post($selected_seminar);
-                $year = get_post_meta($selected_seminar, '_gps_seminar_year', true);
-                $capacity = (int) get_post_meta($selected_seminar, '_gps_seminar_capacity', true) ?: 50;
-                $enrolled = self::get_enrollment_count($selected_seminar);
-                $available = $capacity - $enrolled;
-                $is_full = $available <= 0;
-                ?>
-
-                <div class="gps-seminar-card">
-                    <div class="gps-card-header">
-                        <h2><?php echo esc_html($seminar->post_title . ' (' . $year . ')'); ?></h2>
-                        <div class="gps-capacity-info">
-                            <span class="capacity-label"><?php _e('Capacity:', 'gps-courses'); ?></span>
-                            <span class="capacity-value <?php echo $is_full ? 'full' : ''; ?>">
-                                <?php echo $enrolled . ' / ' . $capacity; ?>
-                            </span>
-                            <?php if ($is_full): ?>
-                                <span class="capacity-status full"><?php _e('FULL', 'gps-courses'); ?></span>
-                            <?php else: ?>
-                                <span class="capacity-status available"><?php echo sprintf(__('%d spots available', 'gps-courses'), $available); ?></span>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <?php if ($available > 0): ?>
-                        <div class="gps-notice notice-info">
-                            <p>
-                                <strong><?php _e('Note:', 'gps-courses'); ?></strong>
-                                <?php printf(__('This seminar has %d spots available. You can manually notify people on the waitlist below.', 'gps-courses'), $available); ?>
-                            </p>
-                            <?php if (!empty($waitlist_entries)): ?>
-                                <button type="button" class="button button-primary gps-notify-next-waitlist" data-seminar-id="<?php echo $selected_seminar; ?>">
-                                    <?php _e('Notify Next Person on Waitlist', 'gps-courses'); ?>
-                                </button>
-                            <?php endif; ?>
-                        </div>
+            <?php if ($available > 0) : ?>
+                <div class="gps-sm-note">
+                    <p><?php
+                        /* translators: %d: seats available */
+                        echo esc_html(sprintf(_n('%d seat is available. You can notify people on the waitlist below.', '%d seats are available. You can notify people on the waitlist below.', $available, 'gps-courses'), $available));
+                    ?></p>
+                    <?php if (!empty($waitlist_entries)) : ?>
+                        <button type="button" class="gps-set-btn gps-set-btn--primary gps-sm-btn gps-notify-next-waitlist" data-seminar-id="<?php echo (int) $selected_seminar; ?>"><?php esc_html_e('Notify next person on waitlist', 'gps-courses'); ?></button>
                     <?php endif; ?>
-
-                    <?php if (!empty($waitlist_entries)): ?>
-                        <table class="gps-table">
-                            <thead>
-                                <tr>
-                                    <th><?php _e('Position', 'gps-courses'); ?></th>
-                                    <th><?php _e('Name', 'gps-courses'); ?></th>
-                                    <th><?php _e('Email', 'gps-courses'); ?></th>
-                                    <th><?php _e('Phone', 'gps-courses'); ?></th>
-                                    <th><?php _e('Joined', 'gps-courses'); ?></th>
-                                    <th><?php _e('Status', 'gps-courses'); ?></th>
-                                    <th><?php _e('Expires', 'gps-courses'); ?></th>
-                                    <th><?php _e('Actions', 'gps-courses'); ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($waitlist_entries as $entry): ?>
-                                    <tr class="waitlist-status-<?php echo esc_attr($entry->status); ?>">
-                                        <td><strong>#<?php echo $entry->position; ?></strong></td>
-                                        <td><?php echo esc_html(trim($entry->first_name . ' ' . $entry->last_name) ?: 'N/A'); ?></td>
-                                        <td><?php echo esc_html($entry->email); ?></td>
-                                        <td><?php echo esc_html($entry->phone ?: 'N/A'); ?></td>
-                                        <td><?php echo date('M j, Y', strtotime($entry->created_at)); ?></td>
-                                        <td>
-                                            <span class="waitlist-badge status-<?php echo esc_attr($entry->status); ?>">
-                                                <?php echo ucfirst($entry->status); ?>
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <?php if ($entry->status === 'notified' && $entry->expires_at): ?>
-                                                <?php
-                                                $expires = strtotime($entry->expires_at);
-                                                $now = current_time('timestamp');
-                                                $hours_left = round(($expires - $now) / 3600);
-                                                ?>
-                                                <span class="expires-time <?php echo $hours_left < 12 ? 'urgent' : ''; ?>">
-                                                    <?php echo date('M j, g:i A', $expires); ?>
-                                                    <small>(<?php echo $hours_left; ?>h left)</small>
-                                                </span>
-                                            <?php else: ?>
-                                                <span class="text-muted">—</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($entry->status === 'waiting'): ?>
-                                                <button type="button" class="button button-small gps-notify-waitlist-entry" data-waitlist-id="<?php echo $entry->id; ?>" data-seminar-id="<?php echo $selected_seminar; ?>">
-                                                    <?php _e('Notify', 'gps-courses'); ?>
-                                                </button>
-                                            <?php endif; ?>
-                                            <?php if (in_array($entry->status, ['waiting', 'notified'])): ?>
-                                                <button type="button" class="button button-small button-link-delete gps-remove-waitlist" data-waitlist-id="<?php echo $entry->id; ?>">
-                                                    <?php _e('Remove', 'gps-courses'); ?>
-                                                </button>
-                                            <?php endif; ?>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-
-                        <style>
-                            .waitlist-status-waiting {
-                                background: #f9f9f9;
-                            }
-                            .waitlist-status-notified {
-                                background: #fff9e6;
-                            }
-                            .waitlist-status-converted,
-                            .waitlist-status-expired,
-                            .waitlist-status-removed {
-                                opacity: 0.6;
-                            }
-                            .waitlist-badge {
-                                padding: 4px 10px;
-                                border-radius: 12px;
-                                font-size: 11px;
-                                font-weight: 600;
-                                text-transform: uppercase;
-                            }
-                            .waitlist-badge.status-waiting {
-                                background: #e5f5fa;
-                                color: #00527c;
-                            }
-                            .waitlist-badge.status-notified {
-                                background: #fff9e6;
-                                color: #856404;
-                            }
-                            .waitlist-badge.status-converted {
-                                background: #d4edda;
-                                color: #155724;
-                            }
-                            .waitlist-badge.status-expired {
-                                background: #f8d7da;
-                                color: #721c24;
-                            }
-                            .waitlist-badge.status-removed {
-                                background: #e2e3e5;
-                                color: #383d41;
-                            }
-                            .expires-time.urgent {
-                                color: #dc3232;
-                                font-weight: 600;
-                            }
-                            .gps-capacity-info {
-                                display: flex;
-                                align-items: center;
-                                gap: 10px;
-                            }
-                            .capacity-status {
-                                padding: 4px 12px;
-                                border-radius: 4px;
-                                font-size: 12px;
-                                font-weight: 600;
-                                text-transform: uppercase;
-                            }
-                            .capacity-status.full {
-                                background: #f8d7da;
-                                color: #721c24;
-                            }
-                            .capacity-status.available {
-                                background: #d4edda;
-                                color: #155724;
-                            }
-                            .capacity-value.full {
-                                color: #dc3232;
-                                font-weight: 700;
-                            }
-                            .gps-notice {
-                                padding: 15px;
-                                margin: 20px 0;
-                                border-left: 4px solid #007bff;
-                                background: #e5f5fa;
-                            }
-                        </style>
-
-                        <script>
-                        jQuery(document).ready(function($) {
-                            // Notify next person on waitlist
-                            $('.gps-notify-next-waitlist').on('click', function() {
-                                const $btn = $(this);
-                                const seminarId = $btn.data('seminar-id');
-
-                                if (!confirm('<?php _e('Notify the next person on the waitlist?', 'gps-courses'); ?>')) {
-                                    return;
-                                }
-
-                                $btn.prop('disabled', true).text('<?php _e('Notifying...', 'gps-courses'); ?>');
-
-                                $.ajax({
-                                    url: ajaxurl,
-                                    method: 'POST',
-                                    data: {
-                                        action: 'gps_notify_waitlist',
-                                        seminar_id: seminarId,
-                                        nonce: '<?php echo wp_create_nonce('gps_courses_nonce'); ?>'
-                                    },
-                                    success: function(response) {
-                                        if (response.success) {
-                                            alert(response.data.message);
-                                            location.reload();
-                                        } else {
-                                            alert(response.data.message);
-                                            $btn.prop('disabled', false).text('<?php _e('Notify Next Person on Waitlist', 'gps-courses'); ?>');
-                                        }
-                                    },
-                                    error: function() {
-                                        alert('<?php _e('An error occurred. Please try again.', 'gps-courses'); ?>');
-                                        $btn.prop('disabled', false).text('<?php _e('Notify Next Person on Waitlist', 'gps-courses'); ?>');
-                                    }
-                                });
-                            });
-
-                            // Notify specific waitlist entry
-                            $('.gps-notify-waitlist-entry').on('click', function() {
-                                const $btn = $(this);
-                                const seminarId = $btn.data('seminar-id');
-
-                                if (!confirm('<?php _e('Notify this person?', 'gps-courses'); ?>')) {
-                                    return;
-                                }
-
-                                $btn.prop('disabled', true).text('<?php _e('Notifying...', 'gps-courses'); ?>');
-
-                                $.ajax({
-                                    url: ajaxurl,
-                                    method: 'POST',
-                                    data: {
-                                        action: 'gps_notify_waitlist',
-                                        seminar_id: seminarId,
-                                        nonce: '<?php echo wp_create_nonce('gps_courses_nonce'); ?>'
-                                    },
-                                    success: function(response) {
-                                        if (response.success) {
-                                            alert(response.data.message);
-                                            location.reload();
-                                        } else {
-                                            alert(response.data.message);
-                                            $btn.prop('disabled', false).text('<?php _e('Notify', 'gps-courses'); ?>');
-                                        }
-                                    },
-                                    error: function() {
-                                        alert('<?php _e('An error occurred. Please try again.', 'gps-courses'); ?>');
-                                        $btn.prop('disabled', false).text('<?php _e('Notify', 'gps-courses'); ?>');
-                                    }
-                                });
-                            });
-
-                            // Remove from waitlist
-                            $('.gps-remove-waitlist').on('click', function() {
-                                const $btn = $(this);
-                                const waitlistId = $btn.data('waitlist-id');
-
-                                if (!confirm('<?php _e('Remove this person from the waitlist?', 'gps-courses'); ?>')) {
-                                    return;
-                                }
-
-                                $btn.prop('disabled', true).text('<?php _e('Removing...', 'gps-courses'); ?>');
-
-                                $.ajax({
-                                    url: ajaxurl,
-                                    method: 'POST',
-                                    data: {
-                                        action: 'gps_remove_from_waitlist',
-                                        waitlist_id: waitlistId,
-                                        nonce: '<?php echo wp_create_nonce('gps_courses_nonce'); ?>'
-                                    },
-                                    success: function(response) {
-                                        if (response.success) {
-                                            alert(response.data.message);
-                                            location.reload();
-                                        } else {
-                                            alert(response.data.message);
-                                            $btn.prop('disabled', false).text('<?php _e('Remove', 'gps-courses'); ?>');
-                                        }
-                                    },
-                                    error: function() {
-                                        alert('<?php _e('An error occurred. Please try again.', 'gps-courses'); ?>');
-                                        $btn.prop('disabled', false).text('<?php _e('Remove', 'gps-courses'); ?>');
-                                    }
-                                });
-                            });
-                        });
-                        </script>
-
-                    <?php else: ?>
-                        <div class="gps-no-data">
-                            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M9 11l3 3L22 4"></path>
-                                <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
-                            </svg>
-                            <h3><?php _e('No Waitlist Entries', 'gps-courses'); ?></h3>
-                            <p><?php _e('There are no people on the waitlist for this seminar.', 'gps-courses'); ?></p>
-                        </div>
-                    <?php endif; ?>
-                </div>
-
-            <?php else: ?>
-                <div class="gps-no-selection">
-                    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"></path>
-                        <circle cx="8.5" cy="7" r="4"></circle>
-                        <line x1="20" y1="8" x2="20" y2="14"></line>
-                        <line x1="23" y1="11" x2="17" y2="11"></line>
-                    </svg>
-                    <h3><?php _e('Select a Seminar', 'gps-courses'); ?></h3>
-                    <p><?php _e('Choose a seminar from the dropdown above to view and manage its waitlist.', 'gps-courses'); ?></p>
                 </div>
             <?php endif; ?>
 
-        </div>
+            <?php if (!empty($waitlist_entries)) : ?>
+                <div class="gps-sm-scroll" tabindex="0" role="region" aria-labelledby="gps-sm-wl-h">
+                    <table class="gps-sm-table">
+                        <thead>
+                            <tr>
+                                <th scope="col"><?php esc_html_e('Position', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Name', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Phone', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Joined', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                                <th scope="col"><?php esc_html_e('Expires', 'gps-courses'); ?></th>
+                                <th scope="col" class="gps-sm-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($waitlist_entries as $entry) :
+                                $who = trim($entry->first_name . ' ' . $entry->last_name);
+                                $closed = !in_array($entry->status, ['waiting', 'notified'], true);
+                                ?>
+                                <tr class="waitlist-status-<?php echo esc_attr($entry->status); ?><?php echo $closed ? ' is-closed' : ''; ?>">
+                                    <td><span class="gps-sm-name">#<?php echo (int) $entry->position; ?></span></td>
+                                    <td>
+                                        <span class="gps-sm-name"><?php echo esc_html($who ?: __('N/A', 'gps-courses')); ?></span>
+                                        <span class="gps-sm-sub"><?php echo esc_html($entry->email); ?></span>
+                                    </td>
+                                    <td><?php echo esc_html($entry->phone ?: '—'); ?></td>
+                                    <td><?php echo esc_html(date_i18n('M j, Y', strtotime($entry->created_at))); ?></td>
+                                    <td><?php echo self::pill_html(self::waitlist_pill($entry->status)); ?></td>
+                                    <td>
+                                        <?php if ($entry->status === 'notified' && $entry->expires_at) :
+                                            $expires = strtotime($entry->expires_at);
+                                            $hours_left = round(($expires - current_time('timestamp')) / 3600);
+                                            ?>
+                                            <span class="<?php echo $hours_left < 12 ? 'gps-sm-urgent' : ''; ?>"><?php echo esc_html(date_i18n('M j, g:i A', $expires)); ?></span>
+                                            <span class="gps-sm-sub"><?php
+                                                /* translators: %d: hours */
+                                                echo esc_html(sprintf(__('%dh left', 'gps-courses'), $hours_left));
+                                            ?></span>
+                                        <?php else : ?>
+                                            <span class="gps-sm-muted">—</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="gps-sm-col-actions">
+                                        <div class="gps-sm-actions">
+                                            <?php if ($entry->status === 'waiting') : ?>
+                                                <button type="button" class="gps-sm-action gps-notify-waitlist-entry" data-waitlist-id="<?php echo (int) $entry->id; ?>" data-seminar-id="<?php echo (int) $selected_seminar; ?>"><?php esc_html_e('Notify', 'gps-courses'); ?><span class="screen-reader-text"> <?php echo esc_html($who ?: $entry->email); ?></span></button>
+                                            <?php endif; ?>
+                                            <?php if (in_array($entry->status, ['waiting', 'notified'], true)) : ?>
+                                                <button type="button" class="gps-sm-action is-danger gps-remove-waitlist" data-waitlist-id="<?php echo (int) $entry->id; ?>"><?php esc_html_e('Remove', 'gps-courses'); ?><span class="screen-reader-text"> <?php echo esc_html($who ?: $entry->email); ?></span></button>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else : ?>
+                <p class="gps-sm-empty-row"><?php esc_html_e('Nobody is on the waitlist for this program.', 'gps-courses'); ?></p>
+            <?php endif; ?>
+        </section>
         <?php
+        self::close_screen();
     }
 }
