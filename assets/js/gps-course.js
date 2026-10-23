@@ -448,4 +448,21 @@
         }
         update();
     }
+
+    /* ---------- Video lite embed: the iframe is created on click ---------- */
+
+    $all('.gps-cp-video__play').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var src = btn.getAttribute('data-embed') || '';
+            if (!/^https:\/\/(player\.vimeo\.com\/video\/|www\.youtube-nocookie\.com\/embed\/)/.test(src)) { return; }
+            var f = document.createElement('iframe');
+            f.src = src;
+            f.title = btn.getAttribute('data-title') || '';
+            f.allow = 'autoplay; fullscreen; picture-in-picture';
+            f.setAttribute('allowfullscreen', '');
+            f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            btn.parentNode.replaceChild(f, btn);
+            f.focus();
+        });
+    });
 })();

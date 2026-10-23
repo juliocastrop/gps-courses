@@ -386,6 +386,25 @@ get_header();
                 </section>
             <?php endif; ?>
 
+            <?php if (!empty($d['videos'])) : ?>
+                <section class="gps-cp-card" id="videos" aria-labelledby="gps-cp-videos-h">
+                    <h2 class="gps-cp-h2" id="gps-cp-videos-h"><?php esc_html_e('Videos', 'gps-courses'); ?></h2>
+                    <ul class="gps-cp-videos">
+                        <?php foreach ($d['videos'] as $v) :
+                            $face = ($v['thumbnail'] ? '<img src="' . esc_url($v['thumbnail']) . '" alt="" loading="lazy" decoding="async">' : '') . '<span class="gps-cp-video__icon" aria-hidden="true"></span>';
+                            ?>
+                            <li class="gps-cp-video">
+                                <div class="gps-cp-video__frame">
+                                    <button type="button" class="gps-cp-video__play" data-embed="<?php echo esc_url($v['play']); ?>" data-title="<?php echo esc_attr($v['title']); ?>" aria-label="<?php echo esc_attr(sprintf(__('Play: %s', 'gps-courses'), $v['title'])); ?>"><?php echo $face; // escaped above ?></button>
+                                    <noscript><a class="gps-cp-video__link" href="<?php echo esc_url($v['url']); ?>" target="_blank" rel="noopener" aria-label="<?php echo esc_attr(sprintf(__('Play: %s', 'gps-courses'), $v['title'])); ?>"><?php echo $face; // escaped above ?></a></noscript>
+                                </div>
+                                <p class="gps-cp-video__title"><?php echo esc_html($v['title']); ?></p>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </section>
+            <?php endif; ?>
+
             <?php if (isset($sections['location'])) : ?>
                 <section class="gps-cp-card" id="location" aria-labelledby="gps-cp-location-h">
                     <h2 class="gps-cp-h2" id="gps-cp-location-h"><?php esc_html_e('Location', 'gps-courses'); ?></h2>

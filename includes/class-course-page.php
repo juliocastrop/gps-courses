@@ -32,6 +32,8 @@ class Course_Page {
     const META_PREREQ        = '_gps_prerequisites';
     const META_SPEAKERS      = '_gps_speaker_ids';      // registered in Posttypes (array)
     const META_GALLERY       = '_gps_gallery_ids';      // "12,34,56"
+    const META_VIDEOS        = '_gps_videos';           // [{"url":"…","title":"…"}]
+    const MAX_VIDEOS         = 20;
     const META_FAQS          = '_gps_faqs';             // JSON [{q, a}]
     const META_FAQS_SITE     = '_gps_faqs_site';        // yes | no (include the site-wide FAQs)
     const META_SPONSORS_MODE = '_gps_sponsors_mode';    // default | none | custom
@@ -420,6 +422,7 @@ class Course_Page {
         $text(self::META_INCLUDED, 'sanitize_textarea_field');
         $text(self::META_PREREQ, 'sanitize_textarea_field');
         $text(self::META_GALLERY, [__CLASS__, 'sanitize_id_list']);
+        $text(self::META_VIDEOS, [__CLASS__, 'sanitize_videos_json']);
         $text(self::META_FAQS, [__CLASS__, 'sanitize_faqs_json']);
         $text(self::META_FAQS_SITE, function ($v) { return 'no' === $v ? 'no' : 'yes'; });
         $text(self::META_SPONSORS_MODE, function ($v) { return in_array($v, ['none', 'custom'], true) ? $v : 'default'; });
@@ -513,6 +516,195 @@ class Course_Page {
         return self::sanitize_ids($raw);
     }
 
+    /* ============================================================
+     * Course videos (Vimeo / YouTube)
+     * ============================================================ */
+
+    /**
+     * Provider and ID of a Vimeo / YouTube URL; null for any other host or a URL without a video ID.
+     *
+     * @return array|null {provider, id, hash}
+     */
+    public static function parse_video_url($url) {
+        $parts = wp_parse_url(trim((string) $url));
+        if (!$parts || empty($parts['host']) || empty($parts['scheme']) || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return null;
+        }
+        $host  = strtolower($parts['host']);
+        $path  = isset($parts['path']) ? $parts['path'] : '';
+        $query = [];
+        if (!empty($parts['query'])) {
+            parse_str($parts['query'], $query);
+        }
+        if (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com'], true)) {
+            $id = '';
+            if (preg_match('#^/(?:embed|shorts|live|v)/([A-Za-z0-9_-]{11})(?:/|$)#', $path, $m)) {
+                $id = $m[1];
+            } elseif ('/watch' === rtrim($path, '/') && isset($query['v']) && is_string($query['v']) && preg_match('/^[A-Za-z0-9_-]{11}$/', $query['v'])) {
+                $id = $query['v'];
+            }
+            return '' !== $id ? ['provider' => 'youtube', 'id' => $id, 'hash' => ''] : null;
+        }
+        if ('youtu.be' === $host) {
+            return preg_match('#^/([A-Za-z0-9_-]{11})/?$#', $path, $m) ? ['provider' => 'youtube', 'id' => $m[1], 'hash' => ''] : null;
+        }
+        if (in_array($host, ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'], true)) {
+            if (!preg_match('#(?:^|/)(\d{3,})(?:/([0-9a-f]{6,}))?/?$#i', $path, $m)) {
+                return null;
+            }
+            $hash = isset($m[2]) ? strtolower($m[2]) : '';
+            if ('' === $hash && isset($query['h']) && is_string($query['h']) && preg_match('/^[0-9a-f]{6,}$/i', $query['h'])) {
+                $hash = strtolower($query['h']);
+            }
+            return ['provider' => 'vimeo', 'id' => $m[1], 'hash' => $hash];
+        }
+        return null;
+    }
+
+    /** [{url, title}] from posted rows (or decoded JSON): supported URLs only, no empty rows, no repeats, at most MAX_VIDEOS. */
+    public static function clean_videos($rows) {
+        $out  = [];
+        $seen = [];
+        foreach ((array) $rows as $row) {
+            if (!is_array($row) || count($out) >= self::MAX_VIDEOS) {
+                continue;
+            }
+            $url   = isset($row['url']) && is_string($row['url']) ? esc_url_raw(trim($row['url'])) : '';
+            $video = '' !== $url ? self::parse_video_url($url) : null;
+            if (!$video || isset($seen[$video['provider'] . $video['id']])) {
+                continue;
+            }
+            $seen[$video['provider'] . $video['id']] = true;
+            $title = isset($row['title']) && is_string($row['title']) ? sanitize_text_field($row['title']) : '';
+            $out[] = ['url' => $url, 'title' => function_exists('mb_substr') ? mb_substr($title, 0, 150) : substr($title, 0, 150)];
+        }
+        return $out;
+    }
+
+    public static function sanitize_videos_json($value) {
+        $rows = is_string($value) ? json_decode($value, true) : $value;
+        $rows = self::clean_videos(is_array($rows) ? $rows : []);
+        return $rows ? wp_json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '';
+    }
+
+    public static function course_videos($post_id) {
+        $rows = json_decode((string) get_post_meta($post_id, self::META_VIDEOS, true), true);
+        return self::clean_videos(is_array($rows) ? $rows : []);
+    }
+
+    /**
+     * Vimeo oEmbed data {title, thumbnail, upload_date, duration}, cached 7 days. A failed
+     * lookup is remembered for 6 hours so page views never hammer Vimeo. Empty array when unknown.
+     */
+    public static function vimeo_oembed($url, $refresh = false) {
+        $key = 'gpsc_vimeo_' . md5($url);
+        if (!$refresh) {
+            $cached = get_transient($key);
+            if (false !== $cached) {
+                return is_array($cached) && empty($cached['fail']) ? $cached : [];
+            }
+        }
+        // A cold cache on a page view looks up at most 2 videos; the rest wait for the
+        // next view (saving the course warms them all, with $refresh)
+        static $lookups = 0;
+        if (!$refresh && ++$lookups > 2) {
+            return [];
+        }
+        $res  = wp_remote_get('https://vimeo.com/api/oembed.json?width=640&url=' . rawurlencode($url), ['timeout' => 4]);
+        $body = !is_wp_error($res) && 200 === (int) wp_remote_retrieve_response_code($res) ? json_decode(wp_remote_retrieve_body($res), true) : null;
+        if (!is_array($body)) {
+            set_transient($key, ['fail' => 1], 6 * HOUR_IN_SECONDS);
+            return [];
+        }
+        $thumb = isset($body['thumbnail_url']) ? esc_url_raw((string) $body['thumbnail_url']) : '';
+        $data  = [
+            'title'       => isset($body['title']) ? sanitize_text_field((string) $body['title']) : '',
+            'thumbnail'   => 0 === strpos($thumb, 'https://') ? $thumb : '',
+            'upload_date' => isset($body['upload_date']) && preg_match('/^(\d{4}-\d{2}-\d{2})/', (string) $body['upload_date'], $m) ? $m[1] : '',
+            'duration'    => isset($body['duration']) ? max(0, (int) $body['duration']) : 0,
+        ];
+        set_transient($key, $data, 7 * DAY_IN_SECONDS);
+        return $data;
+    }
+
+    /** Template data for the video cards: id, provider, title, thumbnail, embed, play, url, upload_date, duration. */
+    public static function videos_data($event_id) {
+        $out = [];
+        foreach (self::course_videos($event_id) as $row) {
+            $v = self::parse_video_url($row['url']);
+            if (!$v) {
+                continue;
+            }
+            $meta = [];
+            if ('vimeo' === $v['provider']) {
+                $meta  = self::vimeo_oembed($row['url']); // cached; refetched only when the transient has expired
+                $embed = 'https://player.vimeo.com/video/' . $v['id'] . ('' !== $v['hash'] ? '?h=' . $v['hash'] . '&dnt=1' : '?dnt=1');
+                $thumb = isset($meta['thumbnail']) ? $meta['thumbnail'] : '';
+            } else {
+                $embed = 'https://www.youtube-nocookie.com/embed/' . $v['id'];
+                $thumb = 'https://i.ytimg.com/vi/' . $v['id'] . '/hqdefault.jpg';
+            }
+            $title = '' !== $row['title'] ? $row['title'] : (isset($meta['title']) ? $meta['title'] : '');
+            $out[] = [
+                'id'          => $v['id'],
+                'provider'    => $v['provider'],
+                'title'       => '' !== $title ? $title : __('Course video', 'gps-courses'),
+                'thumbnail'   => $thumb,
+                'embed'       => $embed,
+                'play'        => $embed . (false === strpos($embed, '?') ? '?' : '&') . 'autoplay=1',
+                'url'         => $row['url'],
+                'upload_date' => isset($meta['upload_date']) ? $meta['upload_date'] : '',
+                'duration'    => isset($meta['duration']) ? (int) $meta['duration'] : 0,
+            ];
+        }
+        return $out;
+    }
+
+    /** Warm the oEmbed cache when the editor saves (never needed on a page view). */
+    protected static function prime_video_cache(array $rows) {
+        foreach ($rows as $row) {
+            $v = self::parse_video_url($row['url']);
+            if ($v && 'vimeo' === $v['provider'] && false === get_transient('gpsc_vimeo_' . md5($row['url']))) {
+                self::vimeo_oembed($row['url'], true); // not subject to the per-view cap
+            }
+        }
+    }
+
+    /** One video row of the editor (also the JS template when the row is empty). */
+    protected static function render_video_row($i, array $row) {
+        $url = $row['url'];
+        $bad = '' !== $url && !self::parse_video_url($url);
+        ?>
+        <li class="gps-pc-video">
+            <div class="gps-pc-video__fields">
+                <input type="url" class="widefat" name="gps_videos[<?php echo esc_attr((string) $i); ?>][url]" value="<?php echo esc_attr($url); ?>" placeholder="<?php esc_attr_e('https://vimeo.com/123456789 or https://youtu.be/…', 'gps-courses'); ?>" aria-label="<?php esc_attr_e('Video URL (Vimeo or YouTube)', 'gps-courses'); ?>">
+                <input type="text" class="widefat" name="gps_videos[<?php echo esc_attr((string) $i); ?>][title]" value="<?php echo esc_attr($row['title']); ?>" placeholder="<?php esc_attr_e('Title (optional)', 'gps-courses'); ?>" aria-label="<?php esc_attr_e('Video title', 'gps-courses'); ?>">
+                <p class="gps-pc-video__note" <?php echo $bad ? '' : 'hidden'; ?>><?php esc_html_e('Only Vimeo or YouTube links are supported; this row will not be saved.', 'gps-courses'); ?></p>
+            </div>
+            <div class="gps-pc-video__tools">
+                <button type="button" class="button gps-pc-video__up" aria-label="<?php esc_attr_e('Move up', 'gps-courses'); ?>">&uarr;</button>
+                <button type="button" class="button gps-pc-video__down" aria-label="<?php esc_attr_e('Move down', 'gps-courses'); ?>">&darr;</button>
+                <button type="button" class="button gps-pc-video__remove" aria-label="<?php esc_attr_e('Remove video', 'gps-courses'); ?>">&times;</button>
+            </div>
+        </li>
+        <?php
+    }
+
+    /** "Course videos" editor field, next to the gallery. */
+    protected static function render_videos_field($videos) {
+        ?>
+        <div class="gps-form-field gps-form-field--wide">
+            <label><?php esc_html_e('Course videos', 'gps-courses'); ?></label>
+            <ul class="gps-pc-videos" id="gps-videos-list" data-max="<?php echo (int) self::MAX_VIDEOS; ?>">
+                <?php foreach (array_values($videos) as $i => $row) { self::render_video_row($i, $row); } ?>
+            </ul>
+            <template id="gps-videos-tpl"><?php self::render_video_row('__i__', ['url' => '', 'title' => '']); ?></template>
+            <button type="button" class="button" id="gps-videos-add"><?php esc_html_e('+ Add video', 'gps-courses'); ?></button>
+            <p class="description"><?php esc_html_e('Vimeo or YouTube links, up to 20. Nothing loads from Vimeo or YouTube until a visitor presses play. An empty title uses the one from Vimeo.', 'gps-courses'); ?></p>
+        </div>
+        <?php
+    }
+
     /** Save the "Page content" tab. */
     public static function save_meta($post_id) {
         if (!isset($_POST['gps_page_content_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['gps_page_content_nonce'])), 'gps_page_content')) return;
@@ -553,6 +745,10 @@ class Course_Page {
 
         $gallery = array_values(array_filter(self::sanitize_ids($post('gps_gallery_ids')), 'wp_attachment_is_image'));
         $set(self::META_GALLERY, implode(',', $gallery));
+
+        $videos = self::clean_videos(isset($_POST['gps_videos']) && is_array($_POST['gps_videos']) ? wp_unslash($_POST['gps_videos']) : []);
+        $set(self::META_VIDEOS, $videos ? wp_json_encode($videos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '');
+        self::prime_video_cache($videos);
 
         $rows = [];
         $qs   = isset($_POST['gps_faq_q']) ? (array) wp_unslash($_POST['gps_faq_q']) : [];
@@ -660,6 +856,11 @@ class Course_Page {
             .gps-pc-gallery{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:6px 0 8px}
             .gps-pc-gallery li{position:relative;margin:0;cursor:move}
             .gps-pc-gallery img{display:block;width:100%;height:72px;object-fit:cover;border-radius:4px}
+            .gps-pc-videos{list-style:none;padding:0;margin:6px 0 8px}
+            .gps-pc-video{display:flex;gap:8px;align-items:flex-start;margin:0 0 8px;padding:8px;background:#f6f7fa;border:1px solid #dde3ec;border-radius:4px}
+            .gps-pc-video__fields{flex:1;display:grid;grid-template-columns:3fr 2fr;gap:6px}
+            .gps-pc-video__note{grid-column:1/-1;margin:0;color:#b32d2e;font-size:12px}
+            .gps-pc-video__tools{display:flex;gap:4px}
             .gps-pc-gallery button{position:absolute;top:3px;right:3px;width:22px;height:22px;border:0;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;line-height:1}
             .gps-pc-faqs{margin:6px 0 8px}
             .gps-pc-faq{display:grid;grid-template-columns:22px 1fr auto;gap:6px 10px;align-items:start;padding:10px;border:1px solid #dcdcde;border-radius:4px;background:#fff;margin-bottom:8px}
@@ -752,6 +953,7 @@ class Course_Page {
             $by_id[(int) $s->ID] = self::speaker_label($s->ID);
         }
         $gallery     = self::sanitize_ids(get_post_meta($id, self::META_GALLERY, true));
+        $videos      = self::course_videos($id);
         $faqs        = self::course_faqs($id);
         $faqs_site   = 'no' !== get_post_meta($id, self::META_FAQS_SITE, true);
         $sp_mode     = (string) get_post_meta($id, self::META_SPONSORS_MODE, true) ?: 'default';
@@ -871,6 +1073,8 @@ class Course_Page {
                     <button type="button" class="button" id="gps-gallery-add"><?php esc_html_e('+ Add images', 'gps-courses'); ?></button>
                     <p class="description"><?php esc_html_e('Resized automatically; alt text comes from the media library. Drag to reorder.', 'gps-courses'); ?></p>
                 </div>
+
+                <?php self::render_videos_field($videos); ?>
 
                 <div class="gps-form-field gps-form-field--wide">
                     <label><?php esc_html_e('FAQ', 'gps-courses'); ?></label>
@@ -1360,6 +1564,7 @@ class Course_Page {
             'extra_title' => trim((string) get_post_meta($event_id, self::META_EXTRA_TITLE, true)),
             'extra'     => '' !== $extra_html ? wpautop(do_shortcode(wp_kses_post($extra_html))) : '',
             'gallery'   => array_values(array_filter(self::sanitize_ids(get_post_meta($event_id, self::META_GALLERY, true)), 'wp_attachment_is_image')),
+            'videos'    => self::videos_data($event_id),
             'sponsors'  => self::sponsors($event_id),
             'refund'    => self::refund_lines($event_id),
             'contact'   => self::contact_email(),
@@ -1403,6 +1608,12 @@ class Course_Page {
         }
         if ($d['speakers']) {
             $s['instructor'] = _n('Instructor', 'Instructors', count($d['speakers']), 'gps-courses');
+        }
+        if (!empty($d['gallery'])) {
+            $s['gallery'] = __('Gallery', 'gps-courses');
+        }
+        if (!empty($d['videos'])) {
+            $s['videos'] = __('Videos', 'gps-courses');
         }
         if ('' !== $d['venue'] || '' !== $d['address'] || '' !== $d['city']) {
             $s['location'] = __('Location', 'gps-courses');
@@ -1749,6 +1960,29 @@ class Course_Page {
         }
         $course['hasCourseInstance'] = $instance;
 
+        // Videos: only those Google can index (thumbnail + upload date)
+        $video_nodes = [];
+        foreach (!empty($d['videos']) ? $d['videos'] : [] as $n => $v) {
+            if ('' === $v['thumbnail'] || '' === $v['upload_date']) {
+                continue;
+            }
+            $node = [
+                '@type'        => 'VideoObject',
+                '@id'          => $d['url'] . '#video-' . ($n + 1),
+                'name'         => $text($v['title']),
+                'description'  => $text($v['title']),
+                'thumbnailUrl' => $v['thumbnail'],
+                'uploadDate'   => $v['upload_date'],
+                'embedUrl'     => $v['embed'],
+                'contentUrl'   => $v['url'],
+            ];
+            if ($v['duration'] > 0) {
+                $node['duration'] = sprintf('PT%dH%dM%dS', intdiv($v['duration'], 3600), intdiv($v['duration'] % 3600, 60), $v['duration'] % 60);
+            }
+            $video_nodes[]     = $node;
+            $course['video'][] = ['@id' => $node['@id']];
+        }
+
         $graph = [apply_filters('gpsc_course_json_ld', $course, $d)];
 
         // Upcoming date as an EducationEvent too: event results and the exact calendar for AI assistants
@@ -1794,7 +2028,7 @@ class Course_Page {
                 }, $d['faqs']),
             ];
         }
-        return array_merge($graph, $persons);
+        return array_merge($graph, $video_nodes, $persons);
     }
 
     /** The schema nodes as standalone scripts (no Yoast). */

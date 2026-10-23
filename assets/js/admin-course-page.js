@@ -1,6 +1,6 @@
 /**
  * GPS Courses - course editor "Page content" tab and Settings → Course page:
- * instructor picker, gallery (media modal), FAQ repeater, show/hide of the
+ * instructor picker, gallery (media modal), course videos, FAQ repeater, show/hide of the
  * custom format / sponsors / refund fields.
  */
 (function ($) {
@@ -95,6 +95,43 @@
         });
         $gList.on('click', 'button', function () { $(this).closest('li').remove(); syncGallery(); });
         if ($.fn.sortable) { $gList.sortable({ update: syncGallery, tolerance: 'pointer' }); }
+
+        /* ---------- Course videos ---------- */
+        var $vList = $('#gps-videos-list');
+        var vOk = /^https?:\/\/(www\.|m\.|player\.)?(vimeo\.com|youtube\.com|youtu\.be)\//i;
+        function reindexVideos() {
+            $vList.children('li').each(function (i) {
+                $(this).find('input').each(function () {
+                    this.name = this.name.replace(/^gps_videos\[[^\]]*\]/, 'gps_videos[' + i + ']');
+                });
+            });
+            $('#gps-videos-add').prop('disabled', $vList.children('li').length >= (parseInt($vList.data('max'), 10) || 20));
+        }
+        function checkVideo($li) {
+            var v = $.trim($li.find('input[type="url"]').val());
+            $li.find('.gps-pc-video__note').prop('hidden', !v || vOk.test(v));
+        }
+        $('#gps-videos-add').on('click', function () {
+            var tpl = document.getElementById('gps-videos-tpl');
+            if (!tpl) { return; }
+            var $li = $($.trim(tpl.innerHTML));
+            $vList.append($li);
+            reindexVideos();
+            $li.find('input[type="url"]').trigger('focus');
+        });
+        $vList.on('input change', 'input[type="url"]', function () { checkVideo($(this).closest('li')); });
+        $vList.on('click', '.gps-pc-video__remove', function () { $(this).closest('li').remove(); reindexVideos(); });
+        $vList.on('click', '.gps-pc-video__up', function () {
+            var $li = $(this).closest('li');
+            $li.prev().before($li);
+            reindexVideos();
+        });
+        $vList.on('click', '.gps-pc-video__down', function () {
+            var $li = $(this).closest('li');
+            $li.next().after($li);
+            reindexVideos();
+        });
+        reindexVideos();
 
         /* ---------- FAQ repeaters ---------- */
         $('.gps-pc-faq-add').on('click', function () {
