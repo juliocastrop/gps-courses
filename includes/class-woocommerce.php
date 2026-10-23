@@ -1500,6 +1500,11 @@ class Woo {
 
         // Function to add link guest orders tool
         jQuery.fn.addLinkGuestOrdersTool = function() {
+            var $ = jQuery;
+            // The orders list only, not an order's edit screen
+            if (<?php echo $is_edit ? 'true' : 'false'; ?>) {
+                return;
+            }
             var $container = $('.wp-header-end');
             if (!$container.length) {
                 $container = $('.wrap h1').first();
