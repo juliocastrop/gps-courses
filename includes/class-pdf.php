@@ -112,7 +112,7 @@ class PDF_Generator {
 
         $event_id = (int) $ticket->event_id;
         $event    = get_post($event_id);
-        $title    = $event ? $event->post_title : '';
+        $title    = $event ? html_entity_decode(wp_strip_all_tags($event->post_title), ENT_QUOTES, 'UTF-8') : '';
 
         // When
         if (class_exists(__NAMESPACE__ . '\\Course_Stage')) {
@@ -154,6 +154,12 @@ class PDF_Generator {
         $ce     = $ce_num > 0 ? (class_exists(__NAMESPACE__ . '\\Credits') ? Credits::format($ce_num) : (string) $ce_num) : '';
 
         $type      = !empty($ticket->ticket_type_id) ? get_the_title((int) $ticket->ticket_type_id) : '';
+        $type      = html_entity_decode(wp_strip_all_tags((string) $type), ENT_QUOTES, 'UTF-8');
+        // "Course title – Early Bird": keep only the ticket name
+        $parts = preg_split('/\s+[–—-]\s+/u', $type);
+        if (count($parts) > 1) {
+            $type = trim((string) end($parts));
+        }
         $attendee  = Tickets_Admin::get_effective_attendee($ticket);
         $buyer     = trim((string) $ticket->attendee_name);
         $bought_by = (!empty($ticket->designated_attendee_email)
@@ -193,11 +199,12 @@ class PDF_Generator {
         }
         self::set_rgb($pdf, 'text', self::GOLD);
         $pdf->SetFont('helvetica', 'B', 9);
-        $pdf->SetXY($R - 100, 15);
-        $pdf->Cell(100, 5, 'COURSE TICKET', 0, 2, 'R');
+        $pdf->SetXY($R - 80, 15);
+        $pdf->Cell(80, 5, 'COURSE TICKET', 0, 2, 'R');
         $pdf->SetTextColor(255, 255, 255);
         $pdf->SetFont('helvetica', 'B', 13);
-        $pdf->Cell(100, 8, $type ? $type : 'Admission', 0, 0, 'R');
+        // Never wider than the right side of the band (squeezed if long)
+        $pdf->Cell(80, 8, $type ? $type : 'Admission', 0, 0, 'R', false, '', 1);
 
         // Course title
         self::set_rgb($pdf, 'text', self::NAVY);
