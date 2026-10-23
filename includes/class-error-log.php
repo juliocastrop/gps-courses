@@ -62,14 +62,19 @@ class Error_Log {
         $only_gps = !isset($_GET['all']);
         $path     = self::path();
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('Error log', 'gps-courses'); ?></h1>
+        <div class="wrap gps-tools-wrap">
+            <div id="gps-settings" class="gps-tools gps-el">
+                <header class="gps-tl-header">
+                    <h1 class="gps-set-h1"><?php esc_html_e('Error log', 'gps-courses'); ?></h1>
+                    <p class="gps-tl-lead"><?php esc_html_e('The last lines of the PHP error log. Read only: this screen never changes or deletes the file.', 'gps-courses'); ?></p>
+                </header>
+                <hr class="wp-header-end">
+
             <?php if ('' === $path) : ?>
-                <div class="notice notice-info inline"><p><?php esc_html_e('No error log file is configured or it cannot be read.', 'gps-courses'); ?></p></div>
+                <section class="gps-set-card gps-tl-card">
+                    <p class="gps-tl-note is-info"><?php esc_html_e('No error log file is configured or it cannot be read.', 'gps-courses'); ?></p>
+                </section>
             <?php else :
-                if (self::is_public($path)) : ?>
-                    <div class="notice notice-error inline"><p><strong><?php esc_html_e('This log is inside the public site folder: anyone who knows the URL can download it.', 'gps-courses'); ?></strong> <?php esc_html_e('Set WP_DEBUG_LOG to a path outside public_html in wp-config.php and delete the old file.', 'gps-courses'); ?></p></div>
-                <?php endif;
                 $lines = self::tail($path, $only_gps ? self::LINES * 10 : self::LINES);
                 if ($only_gps) {
                     $lines = array_slice(array_values(array_filter($lines, function ($l) {
@@ -77,26 +82,34 @@ class Error_Log {
                     })), -self::LINES);
                 }
                 ?>
-                <p>
-                    <?php printf(esc_html__('File: %1$s (%2$s)', 'gps-courses'), '<code>' . esc_html($path) . '</code>', esc_html(size_format(filesize($path)))); ?>
-                    &nbsp;·&nbsp;
-                    <?php if ($only_gps) : ?>
-                        <a href="<?php echo esc_url(add_query_arg('all', '1')); ?>"><?php esc_html_e('Show every line', 'gps-courses'); ?></a>
-                    <?php else : ?>
-                        <a href="<?php echo esc_url(remove_query_arg('all')); ?>"><?php esc_html_e('Only GPS Courses lines', 'gps-courses'); ?></a>
-                    <?php endif; ?>
-                </p>
-                <p class="description"><?php printf(esc_html__('Newest at the bottom. Showing up to %d lines.', 'gps-courses'), self::LINES); ?></p>
-                <pre style="max-height:70vh;overflow:auto;background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:12px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;"><?php
-                foreach ($lines as $line) {
-                    $style = preg_match('/Fatal|Uncaught/', $line) ? 'color:#b32d2e;font-weight:600;' : (preg_match('/Warning/', $line) ? 'color:#8a4b00;' : '');
-                    echo '<span style="' . esc_attr($style) . '">' . esc_html($line) . "</span>\n";
-                }
-                if (!$lines) {
-                    esc_html_e('No lines to show.', 'gps-courses');
-                }
-                ?></pre>
+                <?php if (self::is_public($path)) : ?>
+                    <p class="gps-tl-note is-bad"><strong><?php esc_html_e('This log is inside the public site folder: anyone who knows the URL can download it.', 'gps-courses'); ?></strong> <?php esc_html_e('Set WP_DEBUG_LOG to a path outside public_html in wp-config.php and delete the old file.', 'gps-courses'); ?></p>
+                <?php endif; ?>
+                <section class="gps-set-card gps-tl-card" aria-labelledby="gps-el-h">
+                    <div class="gps-tl-card__head">
+                        <h2 id="gps-el-h"><?php esc_html_e('Latest entries', 'gps-courses'); ?></h2>
+                        <p><?php printf(esc_html__('Newest at the bottom. Showing up to %d lines.', 'gps-courses'), self::LINES); ?></p>
+                    </div>
+                    <p class="gps-tl-meta">
+                        <span><?php printf(esc_html__('File: %1$s (%2$s)', 'gps-courses'), '<code>' . esc_html($path) . '</code>', esc_html(size_format(filesize($path)))); ?></span>
+                        <?php if ($only_gps) : ?>
+                            <a href="<?php echo esc_url(add_query_arg('all', '1')); ?>"><?php esc_html_e('Show every line', 'gps-courses'); ?></a>
+                        <?php else : ?>
+                            <a href="<?php echo esc_url(remove_query_arg('all')); ?>"><?php esc_html_e('Only GPS Courses lines', 'gps-courses'); ?></a>
+                        <?php endif; ?>
+                    </p>
+                    <pre class="gps-tl-log" tabindex="0"><?php
+                    foreach ($lines as $line) {
+                        $class = preg_match('/Fatal|Uncaught/', $line) ? 'is-fatal' : (preg_match('/Warning/', $line) ? 'is-warning' : '');
+                        echo '<span class="' . esc_attr($class) . '">' . esc_html($line) . "</span>\n";
+                    }
+                    if (!$lines) {
+                        esc_html_e('No lines to show.', 'gps-courses');
+                    }
+                    ?></pre>
+                </section>
             <?php endif; ?>
+            </div>
         </div>
         <?php
     }

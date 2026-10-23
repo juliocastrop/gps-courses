@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) exit;
  *
  * Views (?view=): overview (default), course (&id=, a course run; a course
  * with editions shows all of them, &scope=legacy only its own older tickets)
- * audience (Audience_Report: people by topic) and exports (Report_Exports).
+ * audience (Audience_Report: people by topic), qr (QR_Dashboard: promotional QR scans) and exports (Report_Exports).
  * Figures come from Report_Data, whose
  * docblock defines every metric. Styles: assets/css/admin-reports-dashboard.css
  * scoped under #gps-rd; behaviour: assets/js/admin-reports-dashboard.js.
@@ -70,6 +70,8 @@ class Reports_Dashboard {
             self::render_course();
         } elseif ('audience' === $view && class_exists(__NAMESPACE__ . '\\Audience_Report')) {
             Audience_Report::render();
+        } elseif ('qr' === $view && class_exists(__NAMESPACE__ . '\\QR_Dashboard')) {
+            QR_Dashboard::render_view();
         } else {
             self::render_overview();
         }
@@ -81,6 +83,7 @@ class Reports_Dashboard {
             'overview' => [__('Overview', 'gps-courses'), self::url(['view' => null, 'id' => null, 'scope' => null])],
             'seminars' => [__('Seminars', 'gps-courses'), admin_url('admin.php?page=gps-seminar-reports')],
             'audience' => [__('Audience', 'gps-courses'), self::url(['view' => 'audience', 'id' => null, 'scope' => null], false)],
+            'qr'       => [__('QR codes', 'gps-courses'), self::url(['view' => 'qr', 'id' => null, 'scope' => null, 'range' => null, 'from' => null, 'to' => null], false)],
             'exports'  => [__('Exports', 'gps-courses'), self::url(['view' => 'exports', 'id' => null, 'scope' => null], false)],
         ];
         echo '<nav class="gps-rd-subnav" aria-label="' . esc_attr__('Report views', 'gps-courses') . '">';
@@ -556,7 +559,7 @@ class Reports_Dashboard {
     protected static function qr_card(array $q) {
         ?>
         <section class="gps-rd-card gps-rd-mini" aria-labelledby="gps-rd-qr-h">
-            <div class="gps-rd-card__head"><h2 id="gps-rd-qr-h"><?php esc_html_e('Promotional QR', 'gps-courses'); ?></h2><a href="<?php echo esc_url(admin_url('admin.php?page=' . QR_Dashboard::MENU_SLUG)); ?>"><?php esc_html_e('Open', 'gps-courses'); ?> <span aria-hidden="true">→</span></a></div>
+            <div class="gps-rd-card__head"><h2 id="gps-rd-qr-h"><?php esc_html_e('Promotional QR', 'gps-courses'); ?></h2><a href="<?php echo esc_url(self::url(['view' => 'qr', 'range' => null, 'from' => null, 'to' => null], false)); ?>"><?php esc_html_e('Open', 'gps-courses'); ?> <span aria-hidden="true">→</span></a></div>
             <span class="gps-rd-big"><?php echo esc_html(number_format_i18n($q['period'])); ?> <small><?php esc_html_e('scans in this period', 'gps-courses'); ?></small></span>
             <span><?php
                 /* translators: %s: number of scans */

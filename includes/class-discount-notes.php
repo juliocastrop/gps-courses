@@ -48,20 +48,21 @@ class Discount_Notes {
     public static function render_metabox($post_or_order) {
         $order = self::resolve_order($post_or_order);
         if (!$order) {
-            echo '<p style="color:#777;">' . esc_html__('Order not found.', 'gps-courses') . '</p>';
+            echo '<p class="gps-mb-note">' . esc_html__('Order not found.', 'gps-courses') . '</p>';
             return;
         }
 
         $coupons = $order->get_coupon_codes();
         if (empty($coupons)) {
-            echo '<p style="color:#777; font-size:12px;">' . esc_html__('No coupons were applied to this order.', 'gps-courses') . '</p>';
+            echo '<p class="gps-mb-note">' . esc_html__('No coupons were applied to this order.', 'gps-courses') . '</p>';
             return;
         }
 
         $notes = self::get_notes($order);
         wp_nonce_field('gps_discount_notes_save', 'gps_discount_notes_nonce');
         ?>
-        <p style="font-size:12px; color:#64748b; margin:0 0 12px;">
+        <div class="gps-mb">
+        <p class="gps-mb-help">
             <?php esc_html_e('Optional explanatory note shown next to each discount in the receipt and admin views.', 'gps-courses'); ?>
         </p>
         <?php foreach ($coupons as $code):
@@ -69,18 +70,18 @@ class Discount_Notes {
             $note = $notes[$key] ?? '';
             $global_label = Coupon_Labels::get_label_for_code($code);
             ?>
-            <p style="margin:0 0 8px;">
-                <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">
+            <p class="gps-mb-field">
+                <label>
                     <?php echo esc_html($global_label ?: strtoupper($code)); ?>
-                    <span style="color:#94a3b8; font-weight:normal;">— <?php echo esc_html(strtoupper($code)); ?></span>
+                    <span class="gps-mb-code">— <?php echo esc_html(strtoupper($code)); ?></span>
                 </label>
                 <textarea name="gps_discount_notes[<?php echo esc_attr($key); ?>]"
                           rows="2"
                           class="widefat"
-                          style="font-size:12px;"
                           placeholder="<?php esc_attr_e('e.g. Dr. Smith referral — March promo', 'gps-courses'); ?>"><?php echo esc_textarea($note); ?></textarea>
             </p>
         <?php endforeach; ?>
+        </div>
         <?php
     }
 

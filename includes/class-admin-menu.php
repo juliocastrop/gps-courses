@@ -189,7 +189,6 @@ class Admin_Menu {
             ]],
             'reports' => ['label' => __('Reports', 'gps-courses'), 'tabs' => [
                 ['label' => __('Course Reports', 'gps-courses'), 'url' => 'admin.php?page=gps-reports', 'cap' => 'manage_options', 'page' => 'gps-reports'],
-                ['label' => __('QR Analytics', 'gps-courses'), 'url' => 'admin.php?page=gps-qr-analytics', 'cap' => 'manage_options', 'page' => 'gps-qr-analytics'],
                 ['label' => __('AI Search', 'gps-courses'), 'url' => 'admin.php?page=gps-ai-search', 'cap' => 'edit_pages', 'page' => 'gps-ai-search'],
             ]],
             'tools' => ['label' => __('Tools', 'gps-courses'), 'tabs' => [

@@ -21,34 +21,59 @@ class QR_Dashboard {
 
     public static function init() {
         add_action('admin_menu', [__CLASS__, 'register_menu'], 30);
+        add_action('admin_init', [__CLASS__, 'maybe_redirect']);
         add_action('admin_enqueue_scripts', [__CLASS__, 'enqueue']);
     }
 
+    /** Reports > QR codes (the old standalone page now lives there). */
+    public static function view_url($range = '') {
+        $url = admin_url('admin.php?page=' . Reports_Dashboard::PAGE . '&view=qr');
+        return $range ? add_query_arg('range', rawurlencode($range), $url) : $url;
+    }
+
+    /** Hidden page: keeps the old slug (and its bookmarks) working. */
     public static function register_menu() {
         add_submenu_page(
-            'gps-dashboard',
-            __('QR Analytics', 'gps-courses'),
-            __('QR Analytics', 'gps-courses'),
+            '',
+            __('QR codes', 'gps-courses'),
+            __('QR codes', 'gps-courses'),
             'manage_options',
             self::MENU_SLUG,
-            [__CLASS__, 'render_page']
+            [__CLASS__, 'redirect_page']
         );
     }
 
-    /** Chart.js on this screen only (the charts are added inline after it). */
+    /** admin.php?page=gps-qr-analytics -> Reports > QR codes, keeping the range. */
+    public static function maybe_redirect() {
+        if (!isset($_GET['page']) || self::MENU_SLUG !== $_GET['page'] || !current_user_can('manage_options')) {
+            return;
+        }
+        $range = isset($_GET['range']) ? sanitize_text_field(wp_unslash($_GET['range'])) : '';
+        wp_safe_redirect(self::view_url($range));
+        exit;
+    }
+
+    /** Fallback if headers were already sent before admin_init could redirect. */
+    public static function redirect_page() {
+        $range = isset($_GET['range']) ? sanitize_text_field(wp_unslash($_GET['range'])) : '';
+        printf('<p><a href="%s">%s</a></p>', esc_url(self::view_url($range)), esc_html__('This report moved to Reports > QR codes.', 'gps-courses'));
+    }
+
+    /** Chart.js on the Reports > QR codes view only (the charts are added inline after it). */
     public static function enqueue($hook) {
-        if ('gps-courses_page_' . self::MENU_SLUG !== $hook) {
+        if (Reports_Dashboard::HOOK !== $hook || !isset($_GET['view']) || 'qr' !== sanitize_key(wp_unslash($_GET['view']))) {
             return;
         }
         wp_enqueue_script('gps-chartjs', self::CHART_JS, [], '4.4.1', true);
     }
 
-    public static function render_page() {
+    /** The QR codes view of Reports (rendered inside #gps-rd, under the Reports subnav). */
+    public static function render_view() {
         if (!current_user_can('manage_options')) {
             wp_die(__('Insufficient permissions', 'gps-courses'));
         }
 
-        $range = isset($_GET['range']) ? sanitize_text_field($_GET['range']) : '30d';
+        $range = isset($_GET['range']) ? sanitize_text_field(wp_unslash($_GET['range'])) : '30d';
         $allowed = ['7d' => 7, '30d' => 30, '90d' => 90, '365d' => 365, 'all' => null];
         if (!array_key_exists($range, $allowed)) {
             $range = '30d';
@@ -61,7 +86,7 @@ class QR_Dashboard {
         $top_qrs     = self::query_top_qrs($days, 10);
         $countries   = self::query_countries($days, 10);
         $details     = self::query_qr_details($days);
-        $all_url     = 'all' === $range ? '' : add_query_arg('range', 'all', remove_query_arg('range'));
+        $all_url     = 'all' === $range ? '' : self::view_url('all');
         $period_label = 'all' === $range ? __('Scans', 'gps-courses') : __('This period', 'gps-courses');
         $has_daily   = false;
         foreach ($daily as $d) {
@@ -72,102 +97,99 @@ class QR_Dashboard {
         }
 
         ?>
-        <div class="wrap gps-qr-analytics">
-            <h1 style="margin-bottom: 8px;"><?php esc_html_e('QR Analytics', 'gps-courses'); ?></h1>
-            <p style="color:#64748b; margin-top:0;"><?php esc_html_e('Promotional QR scan metrics. Bot traffic excluded.', 'gps-courses'); ?></p>
-
-            <div style="margin: 16px 0;">
-                <?php
-                $base = remove_query_arg('range');
-                foreach ($allowed as $key => $_) {
-                    $url = add_query_arg('range', $key, $base);
-                    $is_active = $key === $range;
-                    $label = $key === 'all' ? __('All time', 'gps-courses') : sprintf(__('Last %s', 'gps-courses'), str_replace('d', ' days', $key));
-                    printf(
-                        '<a href="%s" class="button %s" style="margin-right:6px;"%s>%s</a>',
-                        esc_url($url),
-                        $is_active ? 'button-primary' : '',
-                        $is_active ? ' aria-current="true"' : '',
-                        esc_html($label)
-                    );
-                }
-                ?>
+        <header class="gps-rd-header">
+            <div class="gps-rd-header__title">
+                <h2 class="gps-rd-h1"><?php esc_html_e('QR codes', 'gps-courses'); ?></h2>
+                <p><?php esc_html_e('Promotional QR scan metrics. Bot traffic excluded.', 'gps-courses'); ?></p>
             </div>
-
-            <!-- KPIs -->
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:24px;">
-                <?php
-                self::render_kpi(__('Total Scans', 'gps-courses'),    number_format_i18n($kpis['total_scans']),  '#0B52AC');
-                self::render_kpi(__('Unique Scans', 'gps-courses'),   number_format_i18n($kpis['unique_scans']), '#10b981');
-                self::render_kpi(__('Active QRs', 'gps-courses'),     number_format_i18n($kpis['active_qrs']),   '#f59e0b');
-                self::render_kpi(__('Avg / QR', 'gps-courses'),       number_format_i18n($kpis['avg_per_qr'], 1), '#8b5cf6');
-                ?>
+            <div class="gps-rd-header__tools">
+                <div class="gps-rd-presets" role="group" aria-label="<?php esc_attr_e('Date range', 'gps-courses'); ?>">
+                    <?php
+                    foreach ($allowed as $key => $_) {
+                        $is_active = $key === $range;
+                        $label = 'all' === $key ? __('All time', 'gps-courses') : sprintf(__('Last %s', 'gps-courses'), str_replace('d', ' days', $key));
+                        printf(
+                            '<a href="%s"%s>%s</a>',
+                            esc_url(self::view_url($key)),
+                            $is_active ? ' class="is-current" aria-current="true"' : '',
+                            esc_html($label)
+                        );
+                    }
+                    ?>
+                </div>
             </div>
+        </header>
 
-            <!-- Charts row 1 -->
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-bottom:24px;">
-                <?php self::render_chart_card(__('Scans Over Time', 'gps-courses'), 'gpsQrDaily', 360, $has_daily, $all_url); ?>
-                <?php self::render_chart_card(__('Device Breakdown', 'gps-courses'), 'gpsQrDevices', 360, !empty($devices), $all_url); ?>
+        <div class="gps-rd-kpis">
+            <?php
+            self::render_kpi(__('Total scans', 'gps-courses'),  number_format_i18n($kpis['total_scans']));
+            self::render_kpi(__('Unique scans', 'gps-courses'), number_format_i18n($kpis['unique_scans']));
+            self::render_kpi(__('Active QR codes', 'gps-courses'), number_format_i18n($kpis['active_qrs']));
+            self::render_kpi(__('Avg / QR', 'gps-courses'),     number_format_i18n($kpis['avg_per_qr'], 1));
+            ?>
+        </div>
+
+        <div class="gps-rd-qr-grid">
+            <?php self::render_chart_card(__('Scans over time', 'gps-courses'), 'gpsQrDaily', 320, $has_daily, $all_url); ?>
+            <?php self::render_chart_card(__('Device breakdown', 'gps-courses'), 'gpsQrDevices', 320, !empty($devices), $all_url); ?>
+            <?php self::render_chart_card(__('Top QR codes', 'gps-courses'), 'gpsQrTop', 320, !empty($top_qrs), $all_url); ?>
+            <?php self::render_chart_card(__('Top countries', 'gps-courses'), 'gpsQrCountries', 320, !empty($countries), $all_url); ?>
+        </div>
+
+        <section class="gps-rd-card" aria-labelledby="gps-rd-qr-all-h">
+            <div class="gps-rd-card__head">
+                <h2 id="gps-rd-qr-all-h"><?php esc_html_e('All QR codes', 'gps-courses'); ?> <span class="gps-rd-count"><?php echo esc_html(number_format_i18n(count($details))); ?></span></h2>
             </div>
-
-            <!-- Charts row 2 -->
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-bottom:24px;">
-                <?php self::render_chart_card(__('Top QR Codes', 'gps-courses'), 'gpsQrTop', 360, !empty($top_qrs), $all_url); ?>
-                <?php self::render_chart_card(__('Top Countries', 'gps-courses'), 'gpsQrCountries', 360, !empty($countries), $all_url); ?>
-            </div>
-
-            <!-- Detail table -->
-            <h2 style="margin-top:32px;"><?php esc_html_e('All QR Codes', 'gps-courses'); ?></h2>
-            <div style="overflow-x:auto;">
-            <table class="wp-list-table widefat striped">
-                <thead>
-                    <tr>
-                        <th><?php esc_html_e('Post', 'gps-courses'); ?></th>
-                        <th><?php esc_html_e('Type', 'gps-courses'); ?></th>
-                        <th><?php esc_html_e('Short Code', 'gps-courses'); ?></th>
-                        <th><?php echo esc_html($period_label); ?></th>
-                        <th><?php echo esc_html('all' === $range ? __('Unique', 'gps-courses') : __('Unique (period)', 'gps-courses')); ?></th>
-                        <th><?php esc_html_e('All time', 'gps-courses'); ?></th>
-                        <th><?php esc_html_e('Last Scan', 'gps-courses'); ?></th>
-                        <th><?php esc_html_e('Created', 'gps-courses'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($details)): ?>
-                        <tr><td colspan="8" style="text-align:center; padding:24px; color:#64748b;">
-                            <?php esc_html_e('No QR codes generated yet. Edit an event or seminar to create one.', 'gps-courses'); ?>
-                        </td></tr>
-                    <?php else: foreach ($details as $row): ?>
+            <?php if (empty($details)): ?>
+                <p class="gps-rd-empty"><?php esc_html_e('No QR codes generated yet. Edit an event or seminar to create one.', 'gps-courses'); ?></p>
+            <?php else: ?>
+            <div class="gps-rd-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e('All QR codes', 'gps-courses'); ?>">
+                <table class="gps-rd-table" style="min-width:760px;">
+                    <thead>
                         <tr>
-                            <td>
+                            <th scope="col"><?php esc_html_e('Post', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Type', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Short Code', 'gps-courses'); ?></th>
+                            <th scope="col" class="is-num"><?php echo esc_html($period_label); ?></th>
+                            <th scope="col" class="is-num"><?php echo esc_html('all' === $range ? __('Unique', 'gps-courses') : __('Unique (period)', 'gps-courses')); ?></th>
+                            <th scope="col" class="is-num"><?php esc_html_e('All time', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Last Scan', 'gps-courses'); ?></th>
+                            <th scope="col"><?php esc_html_e('Created', 'gps-courses'); ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($details as $row): ?>
+                        <tr>
+                            <td class="gps-rd-course">
                                 <?php if ($row->edit_url): ?>
-                                    <a href="<?php echo esc_url($row->edit_url); ?>"><strong><?php echo esc_html($row->title); ?></strong></a>
+                                    <a href="<?php echo esc_url($row->edit_url); ?>"><?php echo esc_html($row->title); ?></a>
                                 <?php else: ?>
                                     <em><?php esc_html_e('(deleted post)', 'gps-courses'); ?></em>
                                 <?php endif; ?>
                             </td>
                             <td><?php echo esc_html(self::pretty_post_type($row->post_type)); ?></td>
                             <td><code><?php echo esc_html($row->short_code); ?></code></td>
-                            <td><strong><?php echo esc_html(number_format_i18n((int) $row->period_scans)); ?></strong></td>
-                            <td><?php echo esc_html(number_format_i18n((int) $row->unique_scans)); ?></td>
-                            <td><?php echo esc_html(number_format_i18n((int) $row->all_scans)); ?></td>
+                            <td class="is-num"><strong class="gps-rd-strong"><?php echo esc_html(number_format_i18n((int) $row->period_scans)); ?></strong></td>
+                            <td class="is-num"><?php echo esc_html(number_format_i18n((int) $row->unique_scans)); ?></td>
+                            <td class="is-num"><?php echo esc_html(number_format_i18n((int) $row->all_scans)); ?></td>
                             <td>
                                 <?php
                                 if ($row->last_scanned_at) {
                                     echo esc_html(human_time_diff(strtotime($row->last_scanned_at), current_time('timestamp')) . ' ' . __('ago', 'gps-courses'));
                                 } else {
-                                    echo '<span style="color:#94a3b8;">—</span>';
+                                    echo '<span class="gps-rd-note">&mdash;</span>';
                                 }
                                 ?>
                             </td>
                             <td><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($row->created_at))); ?></td>
                         </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
             </div>
-            <p style="color:#64748b;"><?php esc_html_e('All time counts every human scan in the log; the period columns follow the range above.', 'gps-courses'); ?></p>
-        </div>
+            <?php endif; ?>
+            <p class="gps-rd-note"><?php esc_html_e('All time counts every human scan in the log; the period columns follow the range above.', 'gps-courses'); ?></p>
+        </section>
         <?php
         $data = [
             'daily'     => $has_daily ? $daily : [],
@@ -225,11 +247,11 @@ JS;
      * Rendering helpers
      * ==================================================================== */
 
-    protected static function render_kpi($label, $value, $color) {
+    protected static function render_kpi($label, $value) {
         ?>
-        <div style="background:#fff; border-left:4px solid <?php echo esc_attr($color); ?>; padding:16px 20px; border-radius:6px; box-shadow:0 1px 2px rgba(0,0,0,0.05);">
-            <div style="font-size:12px; color:#64748b; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px;"><?php echo esc_html($label); ?></div>
-            <div style="font-size:28px; font-weight:700; color:#0f172a;"><?php echo esc_html($value); ?></div>
+        <div class="gps-rd-kpi">
+            <span class="gps-rd-kpi__label"><?php echo esc_html($label); ?></span>
+            <span class="gps-rd-kpi__value"><?php echo esc_html($value); ?></span>
         </div>
         <?php
     }
@@ -237,21 +259,21 @@ JS;
     /** A chart card, or "No scans in this period" + "Show all time" when it has no data. */
     protected static function render_chart_card($title, $canvas_id, $height, $has_data = true, $all_url = '') {
         ?>
-        <div style="background:#fff; padding:16px 20px; border-radius:6px; box-shadow:0 1px 2px rgba(0,0,0,0.05); min-width:0;">
-            <h3 style="margin:0 0 12px; font-size:14px; color:#0f172a;"><?php echo esc_html($title); ?></h3>
+        <section class="gps-rd-card">
+            <div class="gps-rd-card__head"><h2><?php echo esc_html($title); ?></h2></div>
             <?php if ($has_data): ?>
-                <div style="height:<?php echo (int) $height; ?>px;">
+                <div class="gps-rd-qr-chart" style="height:<?php echo (int) $height; ?>px;">
                     <canvas id="<?php echo esc_attr($canvas_id); ?>" role="img" aria-label="<?php echo esc_attr($title); ?>"></canvas>
                 </div>
             <?php else: ?>
-                <div style="min-height:160px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:#64748b; text-align:center; border:1px dashed #e3e7ee; border-radius:8px;">
-                    <p style="margin:0; font-size:14px;"><?php esc_html_e('No scans in this period', 'gps-courses'); ?></p>
+                <div class="gps-rd-empty gps-rd-qr-empty">
+                    <p><?php esc_html_e('No scans in this period', 'gps-courses'); ?></p>
                     <?php if ($all_url): ?>
                         <a href="<?php echo esc_url($all_url); ?>"><?php esc_html_e('Show all time', 'gps-courses'); ?></a>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
-        </div>
+        </section>
         <?php
     }
 

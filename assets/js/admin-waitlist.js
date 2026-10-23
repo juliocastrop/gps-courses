@@ -54,6 +54,7 @@
             const $row = $btn.closest('tr');
             const waitlistId = $btn.data('id');
 
+            const removeLabel = $btn.text().trim();
             $btn.prop('disabled', true).text(gpsWaitlistAdmin.i18n.removing);
             $row.addClass('gps-loading');
 
@@ -74,13 +75,13 @@
                         GPSWaitlistAdmin.showNotice('success', response.data.message);
                     } else {
                         GPSWaitlistAdmin.showNotice('error', response.data.message);
-                        $btn.prop('disabled', false).text('Remove');
+                        $btn.prop('disabled', false).text(removeLabel);
                         $row.removeClass('gps-loading');
                     }
                 },
                 error: () => {
                     GPSWaitlistAdmin.showNotice('error', 'An error occurred. Please try again.');
-                    $btn.prop('disabled', false).text('Remove');
+                    $btn.prop('disabled', false).text(removeLabel);
                     $row.removeClass('gps-loading');
                 }
             });
@@ -97,6 +98,7 @@
             const $row = $btn.closest('tr');
             const waitlistId = $btn.data('id');
 
+            const notifyLabel = $btn.text().trim();
             $btn.prop('disabled', true).text(gpsWaitlistAdmin.i18n.sending);
             $row.addClass('gps-loading');
 
@@ -114,13 +116,13 @@
                         location.reload();
                     } else {
                         GPSWaitlistAdmin.showNotice('error', response.data.message);
-                        $btn.prop('disabled', false).text('Notify');
+                        $btn.prop('disabled', false).text(notifyLabel);
                         $row.removeClass('gps-loading');
                     }
                 },
                 error: () => {
                     GPSWaitlistAdmin.showNotice('error', 'An error occurred. Please try again.');
-                    $btn.prop('disabled', false).text('Notify');
+                    $btn.prop('disabled', false).text(notifyLabel);
                     $row.removeClass('gps-loading');
                 }
             });
@@ -248,14 +250,14 @@
                 },
                 success: (response) => {
                     if (response.success) {
-                        $status.css('color', '#00a32a').text(response.data.message).show();
+                        $status.css('color', '#145c3a').text(response.data.message).show();
                     } else {
-                        $status.css('color', '#d63638').text(response.data.message || 'Failed to send test email.').show();
+                        $status.css('color', '#9c2a23').text(response.data.message || 'Failed to send test email.').show();
                     }
                     $btn.prop('disabled', false).text(originalText);
                 },
                 error: () => {
-                    $status.css('color', '#d63638').text('An error occurred. Please try again.').show();
+                    $status.css('color', '#9c2a23').text('An error occurred. Please try again.').show();
                     $btn.prop('disabled', false).text(originalText);
                 }
             });
@@ -263,7 +265,7 @@
 
         showNotice(type, message) {
             // Remove existing notices
-            $('.gps-waitlist-page .notice').remove();
+            $('#gps-wl-notices .notice').remove();
 
             const $notice = $(`
                 <div class="notice notice-${type} is-dismissible">
@@ -274,7 +276,7 @@
                 </div>
             `);
 
-            $('.gps-waitlist-page h1').after($notice);
+            $('#gps-wl-notices').append($notice);
 
             // Auto-dismiss after 5 seconds
             setTimeout(() => {
@@ -293,7 +295,7 @@
 
         updateStats() {
             // Simple stat update - just decrement waiting count
-            const $waitingCard = $('.gps-stat-card:first-child .stat-value');
+            const $waitingCard = $('.gps-wl-kpi:first-child .gps-wl-kpi__value');
             const currentCount = parseInt($waitingCard.text(), 10);
             if (currentCount > 0) {
                 $waitingCard.text(currentCount - 1);

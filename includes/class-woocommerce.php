@@ -573,217 +573,219 @@ class Woo {
             }
         }
 
+        $guest_orders    = count(array_filter($gps_orders, function ($o) { return $o['user_id'] == 0; }));
+        $missing_tickets = count(array_filter($gps_orders, function ($o) { return empty($o['tickets']) && $o['status'] === 'completed'; }));
+        $missing_enroll  = count(array_filter($gps_orders, function ($o) { return empty($o['enrollments']) && $o['status'] === 'completed'; }));
+        $guest_records   = count(array_filter($gps_orders, function ($o) {
+            if ($o['user_id'] == 0) return false;
+            foreach ($o['tickets'] as $t) { if ($t->user_id == 0) return true; }
+            foreach ($o['enrollments'] as $e) { if ($e->user_id == 0) return true; }
+            return false;
+        }));
+        $kpis = [
+            [__('GPS orders (last 50)', 'gps-courses'), count($gps_orders), false],
+            [__('Guest orders (no user linked)', 'gps-courses'), $guest_orders, $guest_orders > 0],
+            [__('Orders missing tickets', 'gps-courses'), $missing_tickets, $missing_tickets > 0],
+            [__('Orders missing enrollments', 'gps-courses'), $missing_enroll, $missing_enroll > 0],
+            [__('Records with guest user ID', 'gps-courses'), $guest_records, $guest_records > 0],
+        ];
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('Orders Diagnostic', 'gps-courses'); ?></h1>
-            <p>This page shows all orders containing GPS products and their status.</p>
+        <div class="wrap gps-tools-wrap">
+            <div id="gps-settings" class="gps-tools gps-od">
+                <header class="gps-tl-header">
+                    <h1 class="gps-set-h1"><?php esc_html_e('Orders Diagnostic', 'gps-courses'); ?></h1>
+                    <p class="gps-tl-lead"><?php esc_html_e('Every recent order containing GPS products, with the tickets and enrollments created for it. Fix guest links and missing records from here.', 'gps-courses'); ?></p>
+                </header>
+                <hr class="wp-header-end">
 
-            <style>
-                .gps-diagnostic-table { border-collapse: collapse; width: 100%; margin-top: 20px; }
-                .gps-diagnostic-table th, .gps-diagnostic-table td { border: 1px solid #ddd; padding: 10px; text-align: left; vertical-align: top; }
-                .gps-diagnostic-table th { background: #f5f5f5; }
-                .status-ok { color: #46b450; font-weight: bold; }
-                .status-warning { color: #f0ad4e; font-weight: bold; }
-                .status-error { color: #dc3232; font-weight: bold; }
-                .gps-badge { display: inline-block; padding: 3px 8px; border-radius: 3px; font-size: 11px; margin: 2px; }
-                .gps-badge-guest { background: #f0ad4e; color: #fff; }
-                .gps-badge-user { background: #46b450; color: #fff; }
-                .gps-badge-ticket { background: #0073aa; color: #fff; }
-                .gps-badge-enrollment { background: #826eb4; color: #fff; }
-                .gps-badge-missing { background: #dc3232; color: #fff; }
-                .gps-items-list { margin: 0; padding-left: 20px; }
-                .gps-fix-form { display: inline; }
-            </style>
-
-            <h2>Summary</h2>
-            <table class="gps-diagnostic-table" style="max-width: 400px;">
-                <tr>
-                    <td>Total GPS Orders (last 50)</td>
-                    <td><strong><?php echo count($gps_orders); ?></strong></td>
-                </tr>
-                <tr>
-                    <td>Guest Orders (no user linked)</td>
-                    <td><strong><?php echo count(array_filter($gps_orders, function($o) { return $o['user_id'] == 0; })); ?></strong></td>
-                </tr>
-                <tr>
-                    <td>Orders Missing Tickets</td>
-                    <td><strong><?php echo count(array_filter($gps_orders, function($o) { return empty($o['tickets']) && $o['status'] === 'completed'; })); ?></strong></td>
-                </tr>
-                <tr>
-                    <td>Orders Missing Enrollments</td>
-                    <td><strong><?php echo count(array_filter($gps_orders, function($o) { return empty($o['enrollments']) && $o['status'] === 'completed'; })); ?></strong></td>
-                </tr>
-                <tr>
-                    <td>Tickets/Enrollments with guest user_id</td>
-                    <td><strong><?php
-                        $guest_records = count(array_filter($gps_orders, function($o) {
-                            if ($o['user_id'] == 0) return false;
-                            foreach ($o['tickets'] as $t) { if ($t->user_id == 0) return true; }
-                            foreach ($o['enrollments'] as $e) { if ($e->user_id == 0) return true; }
-                            return false;
-                        }));
-                        echo $guest_records;
-                    ?></strong></td>
-                </tr>
-            </table>
-
-            <?php if ($guest_records > 0): ?>
-            <div style="background: #fff3cd; border: 1px solid #ffc107; padding: 15px; margin: 20px 0; border-radius: 4px;">
-                <h3 style="margin-top: 0;">⚠️ Found orders with guest tickets/enrollments</h3>
-                <p>These orders have a user assigned, but their tickets/enrollments still have user_id = 0 (guest). Click the button below to fix all at once:</p>
-                <form method="post">
-                    <?php wp_nonce_field('gps_fix_all_guest'); ?>
-                    <button type="submit" name="gps_fix_all_guest" value="1" class="button button-primary button-hero">
-                        🔧 Fix All Guest Tickets/Enrollments
-                    </button>
-                </form>
-            </div>
-            <?php endif; ?>
-
-            <h2>Orders Detail</h2>
-            <table class="gps-diagnostic-table">
-                <thead>
-                    <tr>
-                        <th>Order</th>
-                        <th>Customer</th>
-                        <th>GPS Products</th>
-                        <th>Tickets</th>
-                        <th>Enrollments</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($gps_orders as $data): ?>
-                    <tr>
-                        <td>
-                            <a href="<?php echo admin_url('admin.php?page=wc-orders&action=edit&id=' . $data['order_id']); ?>" target="_blank">
-                                <strong>#<?php echo $data['order_id']; ?></strong>
-                            </a><br>
-                            <small><?php echo $data['date']; ?></small><br>
-                            <span class="gps-badge <?php echo $data['status'] === 'completed' ? 'gps-badge-user' : 'gps-badge-guest'; ?>">
-                                <?php echo ucfirst($data['status']); ?>
-                            </span>
-                        </td>
-                        <td>
-                            <?php echo esc_html($data['customer_name']); ?><br>
-                            <small><?php echo esc_html($data['email']); ?></small><br>
-                            <?php if ($data['user_id'] > 0): ?>
-                                <span class="gps-badge gps-badge-user">User #<?php echo $data['user_id']; ?></span>
-                            <?php else: ?>
-                                <span class="gps-badge gps-badge-guest">⚠️ Guest</span>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <ul class="gps-items-list">
-                                <?php foreach ($data['gps_items'] as $item): ?>
-                                <li><?php echo esc_html($item['name']); ?> <small>(<?php echo $item['type']; ?>)</small></li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </td>
-                        <td>
-                            <?php if (!empty($data['tickets'])): ?>
-                                <?php foreach ($data['tickets'] as $ticket): ?>
-                                    <span class="gps-badge gps-badge-ticket">
-                                        <?php echo esc_html($ticket->ticket_code); ?>
-                                        <?php if ($ticket->user_id == 0): ?> (guest)<?php endif; ?>
-                                    </span><br>
-                                <?php endforeach; ?>
-                            <?php elseif ($data['status'] === 'completed'): ?>
-                                <span class="gps-badge gps-badge-missing">❌ Missing</span>
-                            <?php else: ?>
-                                <small>Pending order completion</small>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <?php if (!empty($data['enrollments'])): ?>
-                                <?php foreach ($data['enrollments'] as $enrollment): ?>
-                                    <span class="gps-badge gps-badge-enrollment">
-                                        ID: <?php echo $enrollment->id; ?>
-                                        <?php if ($enrollment->user_id == 0): ?> (guest)<?php endif; ?>
-                                    </span><br>
-                                <?php endforeach; ?>
-                            <?php elseif ($data['status'] === 'completed'): ?>
-                                <span class="gps-badge gps-badge-missing">❌ Missing</span>
-                            <?php else: ?>
-                                <small>Pending order completion</small>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <?php
-                            $issues = [];
-                            $has_guest_records = false;
-                            if ($data['user_id'] == 0) $issues[] = 'Guest order';
-                            if (empty($data['tickets']) && $data['status'] === 'completed') $issues[] = 'No tickets';
-                            if (empty($data['enrollments']) && $data['status'] === 'completed') $issues[] = 'No enrollments';
-
-                            // Check for guest user_id in tickets/enrollments when order has user
-                            if ($data['user_id'] > 0) {
-                                foreach ($data['tickets'] as $t) {
-                                    if ($t->user_id == 0) { $has_guest_records = true; break; }
-                                }
-                                if (!$has_guest_records) {
-                                    foreach ($data['enrollments'] as $e) {
-                                        if ($e->user_id == 0) { $has_guest_records = true; break; }
-                                    }
-                                }
-                                if ($has_guest_records) $issues[] = 'Guest user_id in records';
-                            }
-
-                            if (empty($issues)): ?>
-                                <span class="status-ok">✅ OK</span>
-                            <?php else: ?>
-                                <span class="status-error">⚠️ Issues:</span>
-                                <ul style="margin: 5px 0; padding-left: 15px;">
-                                    <?php foreach ($issues as $issue): ?>
-                                        <li><small><?php echo $issue; ?></small></li>
-                                    <?php endforeach; ?>
-                                </ul>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <?php if ($data['user_id'] == 0): ?>
-                                <form method="post" class="gps-fix-form">
-                                    <?php wp_nonce_field('gps_link_user'); ?>
-                                    <input type="hidden" name="gps_link_email" value="<?php echo esc_attr($data['email']); ?>">
-                                    <button type="submit" name="gps_link_user" value="1" class="button button-small">
-                                        🔗 Link User
-                                    </button>
-                                </form>
-                            <?php endif; ?>
-
-                            <?php if ((empty($data['tickets']) || empty($data['enrollments'])) && $data['status'] === 'completed'): ?>
-                                <form method="post" class="gps-fix-form" style="margin-top: 5px;">
-                                    <?php wp_nonce_field('gps_fix_order'); ?>
-                                    <button type="submit" name="gps_fix_order" value="<?php echo $data['order_id']; ?>" class="button button-small button-primary">
-                                        🔧 Reprocess
-                                    </button>
-                                </form>
-                            <?php endif; ?>
-
-                            <?php if ($has_guest_records && $data['user_id'] > 0): ?>
-                                <form method="post" class="gps-fix-form" style="margin-top: 5px;">
-                                    <?php wp_nonce_field('gps_sync_user'); ?>
-                                    <input type="hidden" name="gps_sync_order_id" value="<?php echo $data['order_id']; ?>">
-                                    <button type="submit" name="gps_sync_user" value="1" class="button button-small" style="background: #f0ad4e; border-color: #eea236; color: #fff;">
-                                        🔄 Sync User ID
-                                    </button>
-                                </form>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
+                <section class="gps-tl-kpis" aria-label="<?php esc_attr_e('Key figures', 'gps-courses'); ?>">
+                    <?php foreach ($kpis as $kpi) : ?>
+                        <div class="gps-tl-kpi<?php echo $kpi[2] ? ' is-warn' : ''; ?>">
+                            <span class="gps-tl-kpi__label"><?php echo esc_html($kpi[0]); ?></span>
+                            <span class="gps-tl-kpi__value"><?php echo esc_html(number_format_i18n($kpi[1])); ?></span>
+                        </div>
                     <?php endforeach; ?>
-                </tbody>
-            </table>
+                </section>
 
-            <h2>Legend</h2>
-            <p>
-                <span class="gps-badge gps-badge-user">User #X</span> Order linked to registered user<br>
-                <span class="gps-badge gps-badge-guest">Guest</span> Order not linked to any user account<br>
-                <span class="gps-badge gps-badge-ticket">Ticket</span> Ticket created for order<br>
-                <span class="gps-badge gps-badge-enrollment">Enrollment</span> Course enrollment created<br>
-                <span class="gps-badge gps-badge-missing">Missing</span> Expected record not found
-            </p>
+                <?php if ($guest_records > 0) : ?>
+                <section class="gps-set-card gps-tl-card is-warn" aria-labelledby="gps-od-fix-h">
+                    <div class="gps-tl-card__head">
+                        <h2 id="gps-od-fix-h"><?php esc_html_e('Orders with guest tickets or enrollments', 'gps-courses'); ?></h2>
+                        <p><?php esc_html_e('These orders have a user assigned, but their tickets or enrollments still have user_id = 0 (guest). Fix them all at once:', 'gps-courses'); ?></p>
+                    </div>
+                    <form method="post">
+                        <?php wp_nonce_field('gps_fix_all_guest'); ?>
+                        <button type="submit" name="gps_fix_all_guest" value="1" class="gps-set-btn gps-set-btn--primary">
+                            <?php esc_html_e('Fix all guest tickets and enrollments', 'gps-courses'); ?>
+                        </button>
+                    </form>
+                </section>
+                <?php endif; ?>
+
+                <section class="gps-set-card gps-tl-card" aria-labelledby="gps-od-detail-h">
+                    <div class="gps-tl-card__head">
+                        <h2 id="gps-od-detail-h"><?php esc_html_e('Orders detail', 'gps-courses'); ?></h2>
+                    </div>
+                    <div class="gps-tl-scroll" tabindex="0" role="region" aria-labelledby="gps-od-detail-h">
+                        <table class="gps-tl-table is-wide">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e('Order', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Customer', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('GPS products', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Tickets', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Enrollments', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Actions', 'gps-courses'); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($gps_orders)) : ?>
+                                    <tr class="is-empty"><td colspan="7"><?php esc_html_e('No orders with GPS products found.', 'gps-courses'); ?></td></tr>
+                                <?php endif; ?>
+                                <?php foreach ($gps_orders as $data): ?>
+                                <tr>
+                                    <td>
+                                        <div class="gps-tl-stack">
+                                            <a class="gps-tl-strong" href="<?php echo esc_url(admin_url('admin.php?page=wc-orders&action=edit&id=' . $data['order_id'])); ?>" target="_blank" rel="noopener">#<?php echo (int) $data['order_id']; ?></a>
+                                            <span class="gps-tl-sub"><?php echo esc_html($data['date']); ?></span>
+                                            <span class="gps-tl-pill <?php echo $data['status'] === 'completed' ? 'is-ok' : 'is-warn'; ?>"><?php echo esc_html(ucfirst($data['status'])); ?></span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="gps-tl-stack">
+                                            <span class="gps-tl-strong"><?php echo esc_html($data['customer_name']); ?></span>
+                                            <span class="gps-tl-sub"><?php echo esc_html($data['email']); ?></span>
+                                            <?php if ($data['user_id'] > 0): ?>
+                                                <span class="gps-tl-pill is-ok"><?php echo esc_html(sprintf(__('User #%d', 'gps-courses'), $data['user_id'])); ?></span>
+                                            <?php else: ?>
+                                                <span class="gps-tl-pill is-warn"><?php esc_html_e('Guest', 'gps-courses'); ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <ul class="gps-tl-list">
+                                            <?php foreach ($data['gps_items'] as $item): ?>
+                                            <li><?php echo esc_html($item['name']); ?> <span class="gps-tl-sub">(<?php echo esc_html($item['type']); ?>)</span></li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($data['tickets'])): ?>
+                                            <div class="gps-tl-stack">
+                                            <?php foreach ($data['tickets'] as $ticket): ?>
+                                                <span class="gps-tl-pill is-info gps-tl-mono">
+                                                    <?php echo esc_html($ticket->ticket_code); ?><?php if ($ticket->user_id == 0): ?> <?php esc_html_e('(guest)', 'gps-courses'); ?><?php endif; ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                            </div>
+                                        <?php elseif ($data['status'] === 'completed'): ?>
+                                            <span class="gps-tl-pill is-bad"><?php esc_html_e('Missing', 'gps-courses'); ?></span>
+                                        <?php else: ?>
+                                            <span class="gps-tl-sub"><?php esc_html_e('Pending order completion', 'gps-courses'); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($data['enrollments'])): ?>
+                                            <div class="gps-tl-stack">
+                                            <?php foreach ($data['enrollments'] as $enrollment): ?>
+                                                <span class="gps-tl-pill is-info">
+                                                    <?php echo esc_html(sprintf(__('ID: %d', 'gps-courses'), $enrollment->id)); ?><?php if ($enrollment->user_id == 0): ?> <?php esc_html_e('(guest)', 'gps-courses'); ?><?php endif; ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                            </div>
+                                        <?php elseif ($data['status'] === 'completed'): ?>
+                                            <span class="gps-tl-pill is-bad"><?php esc_html_e('Missing', 'gps-courses'); ?></span>
+                                        <?php else: ?>
+                                            <span class="gps-tl-sub"><?php esc_html_e('Pending order completion', 'gps-courses'); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php
+                                        $issues = [];
+                                        $has_guest_records = false;
+                                        if ($data['user_id'] == 0) $issues[] = __('Guest order', 'gps-courses');
+                                        if (empty($data['tickets']) && $data['status'] === 'completed') $issues[] = __('No tickets', 'gps-courses');
+                                        if (empty($data['enrollments']) && $data['status'] === 'completed') $issues[] = __('No enrollments', 'gps-courses');
+
+                                        // Check for guest user_id in tickets/enrollments when order has user
+                                        if ($data['user_id'] > 0) {
+                                            foreach ($data['tickets'] as $t) {
+                                                if ($t->user_id == 0) { $has_guest_records = true; break; }
+                                            }
+                                            if (!$has_guest_records) {
+                                                foreach ($data['enrollments'] as $e) {
+                                                    if ($e->user_id == 0) { $has_guest_records = true; break; }
+                                                }
+                                            }
+                                            if ($has_guest_records) $issues[] = __('Guest user_id in records', 'gps-courses');
+                                        }
+
+                                        if (empty($issues)): ?>
+                                            <span class="gps-tl-pill is-ok"><?php esc_html_e('OK', 'gps-courses'); ?></span>
+                                        <?php else: ?>
+                                            <div class="gps-tl-stack">
+                                                <span class="gps-tl-pill is-bad"><?php esc_html_e('Issues', 'gps-courses'); ?></span>
+                                                <ul class="gps-tl-list is-bullets">
+                                                    <?php foreach ($issues as $issue): ?>
+                                                        <li class="gps-tl-sub"><?php echo esc_html($issue); ?></li>
+                                                    <?php endforeach; ?>
+                                                </ul>
+                                            </div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <div class="gps-tl-actions">
+                                        <?php if ($data['user_id'] == 0): ?>
+                                            <form method="post" class="gps-fix-form">
+                                                <?php wp_nonce_field('gps_link_user'); ?>
+                                                <input type="hidden" name="gps_link_email" value="<?php echo esc_attr($data['email']); ?>">
+                                                <button type="submit" name="gps_link_user" value="1" class="gps-tl-action">
+                                                    <?php esc_html_e('Link user', 'gps-courses'); ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+
+                                        <?php if ((empty($data['tickets']) || empty($data['enrollments'])) && $data['status'] === 'completed'): ?>
+                                            <form method="post" class="gps-fix-form">
+                                                <?php wp_nonce_field('gps_fix_order'); ?>
+                                                <button type="submit" name="gps_fix_order" value="<?php echo (int) $data['order_id']; ?>" class="gps-tl-action is-primary">
+                                                    <?php esc_html_e('Reprocess', 'gps-courses'); ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+
+                                        <?php if ($has_guest_records && $data['user_id'] > 0): ?>
+                                            <form method="post" class="gps-fix-form">
+                                                <?php wp_nonce_field('gps_sync_user'); ?>
+                                                <input type="hidden" name="gps_sync_order_id" value="<?php echo (int) $data['order_id']; ?>">
+                                                <button type="submit" name="gps_sync_user" value="1" class="gps-tl-action">
+                                                    <?php esc_html_e('Sync user ID', 'gps-courses'); ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="gps-set-card gps-tl-card" aria-labelledby="gps-od-legend-h">
+                    <div class="gps-tl-card__head">
+                        <h2 id="gps-od-legend-h"><?php esc_html_e('Legend', 'gps-courses'); ?></h2>
+                    </div>
+                    <ul class="gps-tl-legend">
+                        <li><span class="gps-tl-pill is-ok"><?php esc_html_e('User #X', 'gps-courses'); ?></span> <?php esc_html_e('Order linked to a registered user', 'gps-courses'); ?></li>
+                        <li><span class="gps-tl-pill is-warn"><?php esc_html_e('Guest', 'gps-courses'); ?></span> <?php esc_html_e('Order not linked to any user account', 'gps-courses'); ?></li>
+                        <li><span class="gps-tl-pill is-info"><?php esc_html_e('Ticket', 'gps-courses'); ?></span> <?php esc_html_e('Ticket created for the order', 'gps-courses'); ?></li>
+                        <li><span class="gps-tl-pill is-info"><?php esc_html_e('Enrollment', 'gps-courses'); ?></span> <?php esc_html_e('Course enrollment created', 'gps-courses'); ?></li>
+                        <li><span class="gps-tl-pill is-bad"><?php esc_html_e('Missing', 'gps-courses'); ?></span> <?php esc_html_e('Expected record not found', 'gps-courses'); ?></li>
+                    </ul>
+                </section>
+            </div>
         </div>
         <?php
     }
@@ -1461,11 +1463,13 @@ class Woo {
         }
 
         $test_url = wp_nonce_url(admin_url('admin.php?gps_test_email=1'), 'gps_test_email');
+        // On an order's edit screen the test button lives in the "GPS Course Tickets" box
+        $is_edit = isset($_GET['action']) && in_array($_GET['action'], ['edit', 'new'], true);
         ?>
         <script type="text/javascript">
         jQuery(document).ready(function($) {
             // Check if button already exists
-            if ($('#gps-test-email-btn').length) {
+            if ($('#gps-test-email-btn').length || <?php echo $is_edit ? 'true' : 'false'; ?>) {
                 return;
             }
 
@@ -1781,71 +1785,77 @@ class Woo {
             $order_id
         ));
 
+        echo '<div class="gps-mb">';
+
         if (empty($tickets)) {
-            echo '<p>' . __('No tickets created yet.', 'gps-courses') . '</p>';
+            echo '<p class="gps-mb-note">' . esc_html__('No tickets created yet.', 'gps-courses') . '</p>';
 
             // Check if order has ticket products
             $order = wc_get_order($order_id);
             if ($order && $order->get_status() === 'completed') {
-                echo '<p><em>' . __('This order may not contain ticket products, or tickets failed to create.', 'gps-courses') . '</em></p>';
+                echo '<p class="gps-mb-help">' . esc_html__('This order may not contain ticket products, or tickets failed to create.', 'gps-courses') . '</p>';
 
                 // Add reprocess button
-                echo '<form method="post" style="margin-top: 10px;">';
+                echo '<form method="post" class="gps-mb-actions">';
                 echo '<input type="hidden" name="gps_reprocess_order" value="' . esc_attr($order_id) . '">';
                 echo wp_nonce_field('gps_reprocess_order_' . $order_id, 'gps_reprocess_nonce', true, false);
                 echo '<button type="submit" class="button button-primary" onclick="return confirm(\'' . esc_js(__('This will attempt to create tickets for this order. Continue?', 'gps-courses')) . '\');">';
-                echo '<span class="dashicons dashicons-update" style="margin-top: 3px;"></span> ';
-                echo __('Reprocess Order', 'gps-courses');
+                echo esc_html__('Reprocess Order', 'gps-courses');
                 echo '</button>';
                 echo '</form>';
             }
+        } else {
+            echo '<div class="gps-tickets-list">';
+            foreach ($tickets as $ticket) {
+                $event = get_post($ticket->event_id);
+                $qr_url = QRCodeGenerator::get_qr_code_url($ticket->qr_code_path);
 
-            return;
-        }
+                echo '<div class="gps-mb-ticket">';
+                echo '<strong class="gps-mb-code">' . esc_html($ticket->ticket_code) . '</strong>';
+                echo '<span class="gps-mb-sub">' . esc_html($event ? $event->post_title : '') . '</span>';
 
-        echo '<div class="gps-tickets-list">';
-        foreach ($tickets as $ticket) {
-            $event = get_post($ticket->event_id);
-            $qr_url = QRCodeGenerator::get_qr_code_url($ticket->qr_code_path);
+                // Status pills
+                echo '<span class="gps-mb-pills">';
+                echo '<span class="gps-mb-pill ' . ($ticket->status === 'valid' ? 'is-ok' : '') . '">' . esc_html(strtoupper($ticket->status)) . '</span>';
 
-            echo '<div style="margin-bottom: 20px; padding: 10px; background: #f9f9f9; border-radius: 4px;">';
-            echo '<strong>' . esc_html($ticket->ticket_code) . '</strong><br>';
-            echo '<small style="color: #666;">' . esc_html($event->post_title) . '</small><br>';
+                // Check if attended
+                $attended = $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$wpdb->prefix}gps_attendance WHERE ticket_id = %d",
+                    $ticket->id
+                ));
 
-            // Status badge
-            $status_color = $ticket->status === 'valid' ? '#46b450' : '#999';
-            echo '<span style="display: inline-block; margin-top: 5px; padding: 3px 8px; background: ' . $status_color . '; color: white; border-radius: 3px; font-size: 11px;">';
-            echo esc_html(strtoupper($ticket->status));
-            echo '</span>';
-
-            // Check if attended
-            $attended = $wpdb->get_var($wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->prefix}gps_attendance WHERE ticket_id = %d",
-                $ticket->id
-            ));
-
-            if ($attended) {
-                echo ' <span style="display: inline-block; margin-top: 5px; padding: 3px 8px; background: #2271b1; color: white; border-radius: 3px; font-size: 11px;">';
-                echo __('CHECKED IN', 'gps-courses');
+                if ($attended) {
+                    echo '<span class="gps-mb-pill is-info">' . esc_html__('CHECKED IN', 'gps-courses') . '</span>';
+                }
                 echo '</span>';
-            }
 
-            echo '<div style="margin-top: 10px;">';
-            if ($qr_url) {
-                echo '<a href="' . esc_url($qr_url) . '" target="_blank" style="font-size: 11px;">' . __('View QR Code', 'gps-courses') . '</a>';
+                if ($qr_url) {
+                    echo '<a class="gps-mb-link" href="' . esc_url($qr_url) . '" target="_blank" rel="noopener">' . esc_html__('View QR Code', 'gps-courses') . '</a>';
+                }
+
+                echo '</div>';
             }
             echo '</div>';
 
-            echo '</div>';
+            // Resend emails button
+            echo '<p class="gps-mb-actions">';
+            echo '<a href="#" class="button button-secondary gps-resend-tickets" data-order="' . esc_attr($order_id) . '">';
+            echo esc_html__('Resend Ticket Emails', 'gps-courses');
+            echo '</a>';
+            echo '</p>';
         }
-        echo '</div>';
 
-        // Resend emails button
-        echo '<p style="margin-top: 15px;">';
-        echo '<a href="#" class="button button-secondary gps-resend-tickets" data-order="' . $order_id . '">';
-        echo __('Resend Ticket Emails', 'gps-courses');
-        echo '</a>';
-        echo '</p>';
+        // Test notification (admins only): same action and nonce as the orders list
+        if (current_user_can('manage_options')) {
+            $test_url = wp_nonce_url(admin_url('admin.php?gps_test_email=1'), 'gps_test_email');
+            echo '<p class="gps-mb-actions gps-mb-actions--test">';
+            echo '<a href="' . esc_url($test_url) . '" class="button" title="' . esc_attr__('Send a test email to verify GPS order notifications are working', 'gps-courses') . '">';
+            echo esc_html__('Send test notification', 'gps-courses');
+            echo '</a>';
+            echo '</p>';
+        }
+
+        echo '</div>';
     }
 
     /**

@@ -152,8 +152,8 @@ class Posttypes {
         register_post_type('gps_session', [
             'label'         => __('Sessions', 'gps-courses'),
             'public'        => false,
-            'show_ui'       => true,
-            'show_in_menu'  => 'gps-dashboard',
+            'show_ui'       => false, // 0 items, orphaned: registered so nothing breaks, no admin screen
+            'show_in_menu'  => false,
             'menu_icon'     => 'dashicons-clock',
             'supports'      => ['title'],
             'show_in_rest'  => true,
@@ -163,8 +163,8 @@ class Posttypes {
         register_post_type('gps_organizer', [
             'label'         => __('Organizers', 'gps-courses'),
             'public'        => false,
-            'show_ui'       => true,
-            'show_in_menu'  => 'gps-dashboard',
+            'show_ui'       => false, // 0 items, orphaned: registered so nothing breaks, no admin screen
+            'show_in_menu'  => false,
             'menu_icon'     => 'dashicons-groups',
             'supports'      => ['title','editor','thumbnail'],
             'show_in_rest'  => true,

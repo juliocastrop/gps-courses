@@ -56,7 +56,7 @@ class Receipts {
     public static function render_metabox($post_or_order) {
         $order = self::resolve_order($post_or_order);
         if (!$order) {
-            echo '<p>' . esc_html__('Order not found.', 'gps-courses') . '</p>';
+            echo '<p class="gps-mb-note">' . esc_html__('Order not found.', 'gps-courses') . '</p>';
             return;
         }
 
@@ -64,26 +64,25 @@ class Receipts {
         $download = wp_nonce_url(admin_url('admin-post.php?action=gps_receipt_download&order_id=' . $oid), 'gps_receipt_' . $oid);
         $email    = wp_nonce_url(admin_url('admin-post.php?action=gps_receipt_email&order_id=' . $oid),    'gps_receipt_' . $oid);
         ?>
-        <p style="font-size:12px; color:#64748b; margin:0 0 12px;">
+        <div class="gps-mb">
+        <p class="gps-mb-help">
             <?php esc_html_e('Generate or resend the purchase receipt for this order.', 'gps-courses'); ?>
         </p>
-        <p>
-            <a href="<?php echo esc_url($download); ?>" class="button button-primary" style="width:100%; text-align:center; margin-bottom:6px;">
+        <p class="gps-mb-actions">
+            <a href="<?php echo esc_url($download); ?>" class="button button-primary">
                 <?php esc_html_e('Download / Print PDF', 'gps-courses'); ?>
             </a>
-        </p>
-        <p>
             <a href="<?php echo esc_url($email); ?>"
                class="button"
-               style="width:100%; text-align:center;"
                onclick="return confirm('<?php echo esc_js(__('Send a receipt PDF to', 'gps-courses')) . ' ' . esc_js($order->get_billing_email()) . '?'; ?>');">
                 <?php esc_html_e('Email Receipt to Customer', 'gps-courses'); ?>
             </a>
         </p>
-        <p style="font-size:11px; color:#94a3b8; margin:8px 0 0;">
+        <p class="gps-mb-meta">
             <strong><?php esc_html_e('Customer:', 'gps-courses'); ?></strong>
             <?php echo esc_html($order->get_billing_email() ?: '—'); ?>
         </p>
+        </div>
         <?php
     }
 

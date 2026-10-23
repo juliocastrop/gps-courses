@@ -1,0 +1,102 @@
+/* GPS boxes on the WooCommerce order edit screen (HPOS and legacy):
+ * "GPS Course Tickets", "GPS reports", "GPS Receipt" and "Discount Notes".
+ * Scoped to the box ids; loaded only on that screen. */
+
+#gps_order_tickets,
+#gps_test_order,
+#gps_receipt,
+#gps_discount_notes {
+    --mb-navy: #13254d;
+    --mb-blue: #0B52AC;
+    --mb-line: #e3e7ee;
+    --mb-soft: #eef1f6;
+    --mb-muted: #5b6880;
+    --mb-text: #3b4a63;
+    border-color: var(--mb-line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+#gps_order_tickets .postbox-header,
+#gps_test_order .postbox-header,
+#gps_receipt .postbox-header,
+#gps_discount_notes .postbox-header {
+    border-bottom-color: var(--mb-line);
+    background: #fafbfd;
+}
+#gps_order_tickets .hndle,
+#gps_test_order .hndle,
+#gps_receipt .hndle,
+#gps_discount_notes .hndle {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--mb-navy);
+}
+#gps_order_tickets .inside,
+#gps_test_order .inside,
+#gps_receipt .inside,
+#gps_discount_notes .inside { margin: 0; padding: 14px; }
+
+#gps_order_tickets .gps-mb,
+#gps_test_order .gps-mb,
+#gps_receipt .gps-mb,
+#gps_discount_notes .gps-mb { display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--mb-text); }
+#gps_order_tickets .gps-mb p,
+#gps_test_order .gps-mb p,
+#gps_receipt .gps-mb p,
+#gps_discount_notes .gps-mb p { margin: 0; font-size: 13px; }
+
+#gps_order_tickets .gps-mb-note,
+#gps_receipt .gps-mb-note,
+#gps_discount_notes .gps-mb-note { margin: 0; font-size: 13px; color: var(--mb-muted); }
+#gps_order_tickets .gps-mb-help,
+#gps_receipt .gps-mb-help,
+#gps_discount_notes .gps-mb-help { font-size: 12px; color: var(--mb-muted); line-height: 1.5; }
+#gps_receipt .gps-mb-meta { font-size: 12px; color: var(--mb-muted); overflow-wrap: anywhere; }
+
+/* Tickets */
+#gps_order_tickets .gps-tickets-list { display: flex; flex-direction: column; gap: 8px; }
+#gps_order_tickets .gps-mb-ticket {
+    display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+    background: #fafbfd; border: 1px solid var(--mb-line); border-radius: 8px;
+}
+#gps_order_tickets .gps-mb-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: var(--mb-navy); overflow-wrap: anywhere; }
+#gps_order_tickets .gps-mb-sub { font-size: 12px; color: var(--mb-muted); }
+#gps_order_tickets .gps-mb-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+#gps_order_tickets .gps-mb-pill {
+    display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .02em; background: var(--mb-soft); color: var(--mb-text);
+}
+#gps_order_tickets .gps-mb-pill.is-ok { background: #e3f2ea; color: #145c3a; }
+#gps_order_tickets .gps-mb-pill.is-info { background: #e8eef8; color: var(--mb-navy); }
+#gps_order_tickets .gps-mb-link { font-size: 12px; font-weight: 600; color: var(--mb-blue); text-decoration: none; }
+#gps_order_tickets .gps-mb-link:hover { text-decoration: underline; }
+
+/* Buttons: full width, stacked, labelled */
+#gps_order_tickets .gps-mb-actions,
+#gps_receipt .gps-mb-actions { display: flex; flex-direction: column; gap: 6px; }
+#gps_order_tickets .gps-mb-actions--test { padding-top: 10px; border-top: 1px solid var(--mb-line); }
+#gps_order_tickets .gps-mb .button,
+#gps_receipt .gps-mb .button {
+    display: flex; align-items: center; justify-content: center; width: 100%; min-height: 34px; margin: 0; padding: 0 12px;
+    border-radius: 8px; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: center; box-shadow: none; box-sizing: border-box;
+}
+#gps_order_tickets .gps-mb .button:not(.button-primary),
+#gps_receipt .gps-mb .button:not(.button-primary) { background: #fff; border: 1px solid #d5dbe5; color: var(--mb-navy); }
+#gps_order_tickets .gps-mb .button:not(.button-primary):hover,
+#gps_receipt .gps-mb .button:not(.button-primary):hover { border-color: var(--mb-navy); background: var(--mb-soft); }
+#gps_order_tickets .gps-mb .button.button-primary,
+#gps_receipt .gps-mb .button.button-primary { background: var(--mb-navy); border: 1px solid var(--mb-navy); color: #fff; }
+#gps_order_tickets .gps-mb .button.button-primary:hover,
+#gps_receipt .gps-mb .button.button-primary:hover { background: #0c1a3a; border-color: #0c1a3a; }
+#gps_order_tickets .gps-mb .button:focus-visible,
+#gps_receipt .gps-mb .button:focus-visible { outline: 2px solid var(--mb-blue); outline-offset: 2px; box-shadow: none; }
+
+/* GPS reports */
+#gps_test_order .gps-mb-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; color: var(--mb-text); }
+#gps_test_order .gps-mb-check input { margin: 2px 0 0; }
+
+/* Discount notes */
+#gps_discount_notes .gps-mb-field { display: flex; flex-direction: column; gap: 4px; }
+#gps_discount_notes .gps-mb-field label { font-size: 12px; font-weight: 600; color: var(--mb-navy); }
+#gps_discount_notes .gps-mb-code { font-weight: 400; color: var(--mb-muted); }
+#gps_discount_notes .gps-mb-field textarea { font-size: 12.5px; border-color: #c9d1dd; border-radius: 8px; }

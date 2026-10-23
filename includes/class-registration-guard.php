@@ -161,54 +161,61 @@ class Registration_Guard {
             'otp_send_limit'   => __('Code request limit', 'gps-courses'),
         ];
         ?>
-        <div class="wrap">
-            <h1><?php _e('Registration Guard', 'gps-courses'); ?></h1>
-            <p style="color:#666;max-width:720px;">
-                <?php _e('Blocks automated bot registrations while keeping sign-up open for real users. Below are the attempts it has stopped (most recent 100 kept).', 'gps-courses'); ?>
-            </p>
+        <div class="wrap gps-tools-wrap">
+            <div id="gps-settings" class="gps-tools gps-rg">
+                <header class="gps-tl-header">
+                    <h1 class="gps-set-h1"><?php esc_html_e('Registration Guard', 'gps-courses'); ?></h1>
+                    <p class="gps-tl-lead"><?php esc_html_e('Blocks automated bot registrations while keeping sign-up open for real users. Below are the attempts it has stopped (most recent 100 kept).', 'gps-courses'); ?></p>
+                </header>
+                <hr class="wp-header-end">
 
-            <div style="display:flex;gap:16px;flex-wrap:wrap;margin:20px 0;">
-                <div style="background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:16px 24px;min-width:180px;">
-                    <div style="font-size:32px;font-weight:700;line-height:1.1;color:#0B52AC;"><?php echo esc_html(number_format_i18n($total)); ?></div>
-                    <div style="color:#666;"><?php _e('Total bots blocked', 'gps-courses'); ?></div>
-                </div>
-                <?php foreach ($reason_counts as $reason => $count): ?>
-                    <div style="background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:16px 24px;min-width:150px;">
-                        <div style="font-size:24px;font-weight:700;line-height:1.1;color:#333;"><?php echo esc_html(number_format_i18n($count)); ?></div>
-                        <div style="color:#666;"><?php echo esc_html($reason_labels[$reason] ?? $reason); ?></div>
+                <section class="gps-tl-kpis" aria-label="<?php esc_attr_e('Blocked attempts by reason', 'gps-courses'); ?>">
+                    <div class="gps-tl-kpi">
+                        <span class="gps-tl-kpi__label"><?php esc_html_e('Total bots blocked', 'gps-courses'); ?></span>
+                        <span class="gps-tl-kpi__value"><?php echo esc_html(number_format_i18n($total)); ?></span>
                     </div>
-                <?php endforeach; ?>
-            </div>
+                    <?php foreach ($reason_counts as $reason => $count): ?>
+                        <div class="gps-tl-kpi">
+                            <span class="gps-tl-kpi__label"><?php echo esc_html($reason_labels[$reason] ?? $reason); ?></span>
+                            <span class="gps-tl-kpi__value"><?php echo esc_html(number_format_i18n($count)); ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
 
-            <h2><?php _e('Recent blocked attempts', 'gps-courses'); ?></h2>
-            <table class="wp-list-table widefat fixed striped">
-                <thead>
-                    <tr>
-                        <th style="width:150px;"><?php _e('Time', 'gps-courses'); ?></th>
-                        <th style="width:140px;"><?php _e('Reason', 'gps-courses'); ?></th>
-                        <th style="width:110px;"><?php _e('Vector', 'gps-courses'); ?></th>
-                        <th><?php _e('Email', 'gps-courses'); ?></th>
-                        <th><?php _e('Username', 'gps-courses'); ?></th>
-                        <th style="width:130px;"><?php _e('IP', 'gps-courses'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($log)): ?>
-                        <tr><td colspan="6" style="text-align:center;padding:30px;color:#666;">
-                            <?php _e('No blocked attempts recorded yet.', 'gps-courses'); ?>
-                        </td></tr>
-                    <?php else: foreach ($log as $row): ?>
-                        <tr>
-                            <td><?php echo esc_html($row['time'] ?? ''); ?></td>
-                            <td><?php echo esc_html($reason_labels[$row['reason'] ?? ''] ?? ($row['reason'] ?? '')); ?></td>
-                            <td><?php echo esc_html($row['vector'] ?? ''); ?></td>
-                            <td><?php echo esc_html($row['email'] ?? ''); ?></td>
-                            <td><?php echo esc_html($row['user'] ?? ''); ?></td>
-                            <td><?php echo esc_html($row['ip'] ?? ''); ?></td>
-                        </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
+                <section class="gps-set-card gps-tl-card" aria-labelledby="gps-rg-h">
+                    <div class="gps-tl-card__head">
+                        <h2 id="gps-rg-h"><?php esc_html_e('Recent blocked attempts', 'gps-courses'); ?></h2>
+                    </div>
+                    <div class="gps-tl-scroll" tabindex="0" role="region" aria-labelledby="gps-rg-h">
+                        <table class="gps-tl-table is-wide">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e('Time', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Reason', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Vector', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Email', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('Username', 'gps-courses'); ?></th>
+                                    <th><?php esc_html_e('IP', 'gps-courses'); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($log)): ?>
+                                    <tr class="is-empty"><td colspan="6"><?php esc_html_e('No blocked attempts recorded yet.', 'gps-courses'); ?></td></tr>
+                                <?php else: foreach ($log as $row): ?>
+                                    <tr>
+                                        <td><?php echo esc_html($row['time'] ?? ''); ?></td>
+                                        <td><span class="gps-tl-pill is-warn"><?php echo esc_html($reason_labels[$row['reason'] ?? ''] ?? ($row['reason'] ?? '')); ?></span></td>
+                                        <td><?php echo esc_html($row['vector'] ?? ''); ?></td>
+                                        <td><?php echo esc_html($row['email'] ?? ''); ?></td>
+                                        <td><?php echo esc_html($row['user'] ?? ''); ?></td>
+                                        <td class="gps-tl-mono"><?php echo esc_html($row['ip'] ?? ''); ?></td>
+                                    </tr>
+                                <?php endforeach; endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
         </div>
         <?php
     }

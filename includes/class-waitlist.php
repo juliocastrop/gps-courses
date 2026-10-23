@@ -63,11 +63,15 @@ class Waitlist {
             return;
         }
 
+        $set_css = GPSC_PATH . 'assets/css/admin-settings.css';
+        $wl_css  = GPSC_PATH . 'assets/css/admin-waitlist.css';
+        wp_enqueue_style('gps-pt-font', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap', [], null);
+        wp_enqueue_style('gps-settings', GPSC_URL . 'assets/css/admin-settings.css', ['gps-pt-font'], file_exists($set_css) ? (string) filemtime($set_css) : GPSC_VERSION);
         wp_enqueue_style(
             'gps-admin-waitlist',
             GPSC_URL . 'assets/css/admin-waitlist.css',
-            [],
-            GPSC_VERSION
+            ['gps-settings'],
+            file_exists($wl_css) ? (string) filemtime($wl_css) : GPSC_VERSION
         );
 
         wp_enqueue_script(
@@ -965,11 +969,11 @@ class Waitlist {
             ORDER BY e.post_title ASC"
         );
 
-        // Get statistics
-        $total_waiting = self::get_waitlist_count(0, $filter_event, 'waiting', $filter_list, $program_ids);
+        // Statistics (the course / program filters apply; the first two always split by list type)
+        $total_waiting_wl = self::get_waitlist_count(0, $filter_event, 'waiting', 'waitlist', $program_ids);
+        $total_waiting_nd = self::get_waitlist_count(0, $filter_event, 'waiting', 'interest', $program_ids);
         $total_notified = self::get_waitlist_count(0, $filter_event, 'notified', $filter_list, $program_ids);
         $total_converted = self::get_waitlist_count(0, $filter_event, 'converted', $filter_list, $program_ids);
-        $total_expired = self::get_waitlist_count(0, $filter_event, 'expired', $filter_list, $program_ids);
 
         // Build query args
         $query_args = [
@@ -984,229 +988,287 @@ class Waitlist {
 
         $entries = self::get_waitlist_entries($query_args);
 
+        $kpis = [
+            [__('Waiting on waitlist', 'gps-courses'), $total_waiting_wl, __('Sold-out courses', 'gps-courses')],
+            [__('Waiting for new dates', 'gps-courses'), $total_waiting_nd, __('Asked to be told of new dates', 'gps-courses')],
+            [
+                'interest' === $filter_list ? __('Notified', 'gps-courses') : __('Notified (48h)', 'gps-courses'),
+                $total_notified,
+                'interest' === $filter_list ? __('Emailed the open dates', 'gps-courses') : __('Offered a spot, 48 hours to buy', 'gps-courses'),
+            ],
+            [__('Converted', 'gps-courses'), $total_converted, __('Bought or enrolled', 'gps-courses')],
+        ];
+
+        $segments = [
+            '' => __('All', 'gps-courses'),
+            'waitlist' => __('Sold-out waitlist', 'gps-courses'),
+            'interest' => __('New-dates interest', 'gps-courses'),
+        ];
+        $seg_args = ['page' => 'gps-waitlist'];
+        if ($filter_event) {
+            $seg_args['event_id'] = $filter_event;
+        }
+        if ($filter_program) {
+            $seg_args['program'] = $filter_program;
+        }
+        if ($filter_status) {
+            $seg_args['status'] = $filter_status;
+        }
+        $filtered = $filter_event || $filter_program || $filter_status;
+
+        $pill_for = [
+            'waiting' => 'is-info',
+            'notified' => 'is-warn',
+            'converted' => 'is-ok',
+            'failed' => 'is-bad',
+        ];
+        $datetime_format = get_option('date_format') . ' ' . get_option('time_format');
+
         ?>
-        <div class="wrap gps-waitlist-page">
-            <h1><?php _e('Waitlist & Interest', 'gps-courses'); ?></h1>
+        <div class="wrap gps-waitlist-page gps-wl-wrap">
+            <div id="gps-settings" class="gps-wl">
+                <header class="gps-wl-header">
+                    <h1 class="gps-set-h1"><?php esc_html_e('Waitlist & Interest', 'gps-courses'); ?></h1>
+                    <p class="gps-wl-lead"><?php esc_html_e('People waiting for a seat in a sold-out course, and people who asked to hear about new dates. Offer a spot, send the open dates, or close an entry.', 'gps-courses'); ?></p>
+                </header>
+                <hr class="wp-header-end">
 
-            <!-- Test Email Section -->
-            <div class="gps-test-email-section" style="background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px;">
-                <h3 style="margin-top: 0;"><?php _e('Send Test Email', 'gps-courses'); ?></h3>
-                <p style="color: #666; margin-bottom: 15px;"><?php _e('Test how waitlist emails look by sending a sample to your email address.', 'gps-courses'); ?></p>
-                <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                    <input type="email"
-                           id="gps-test-email-address"
-                           placeholder="<?php esc_attr_e('Enter email address', 'gps-courses'); ?>"
-                           value="<?php echo esc_attr(wp_get_current_user()->user_email); ?>"
-                           style="width: 300px; padding: 8px 12px;">
-                    <select id="gps-test-email-type" style="padding: 8px 12px;">
-                        <option value="confirmation"><?php _e('Waitlist Confirmation', 'gps-courses'); ?></option>
-                        <option value="spot_available"><?php _e('Spot Available Notification', 'gps-courses'); ?></option>
-                    </select>
-                    <button type="button" id="gps-send-test-email" class="button button-primary">
-                        <?php _e('Send Test Email', 'gps-courses'); ?>
-                    </button>
-                    <span id="gps-test-email-status" style="display: none;"></span>
-                </div>
-            </div>
+                <div id="gps-wl-notices" role="status" aria-live="polite"></div>
 
-            <!-- Statistics Cards -->
-            <div class="gps-waitlist-stats">
-                <div class="gps-stat-card">
-                    <div class="stat-value"><?php echo esc_html($total_waiting); ?></div>
-                    <div class="stat-label"><?php _e('Waiting', 'gps-courses'); ?></div>
-                </div>
-                <div class="gps-stat-card gps-stat-notified">
-                    <div class="stat-value"><?php echo esc_html($total_notified); ?></div>
-                    <div class="stat-label"><?php echo 'interest' === $filter_list ? esc_html__('Notified', 'gps-courses') : esc_html__('Notified (48h)', 'gps-courses'); ?></div>
-                </div>
-                <div class="gps-stat-card gps-stat-converted">
-                    <div class="stat-value"><?php echo esc_html($total_converted); ?></div>
-                    <div class="stat-label"><?php _e('Converted', 'gps-courses'); ?></div>
-                </div>
-                <div class="gps-stat-card gps-stat-expired">
-                    <div class="stat-value"><?php echo esc_html($total_expired); ?></div>
-                    <div class="stat-label"><?php _e('Expired', 'gps-courses'); ?></div>
-                </div>
-            </div>
+                <section class="gps-wl-kpis" aria-label="<?php esc_attr_e('Key figures', 'gps-courses'); ?>">
+                    <?php foreach ($kpis as $kpi): ?>
+                        <div class="gps-wl-kpi">
+                            <span class="gps-wl-kpi__label"><?php echo esc_html($kpi[0]); ?></span>
+                            <span class="gps-wl-kpi__value"><?php echo esc_html(number_format_i18n($kpi[1])); ?></span>
+                            <span class="gps-wl-kpi__sub"><?php echo esc_html($kpi[2]); ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
 
-            <!-- Filters -->
-            <div class="gps-waitlist-filters">
-                <form method="get" action="">
-                    <input type="hidden" name="page" value="gps-waitlist">
+                <section class="gps-set-card gps-wl-card" aria-labelledby="gps-wl-h">
+                    <h2 id="gps-wl-h" class="screen-reader-text"><?php esc_html_e('Entries', 'gps-courses'); ?></h2>
 
-                    <select name="list" id="gps-waitlist-list-filter">
-                        <option value=""><?php _e('All lists', 'gps-courses'); ?></option>
-                        <option value="waitlist" <?php selected($filter_list, 'waitlist'); ?>><?php _e('Sold-out waitlist', 'gps-courses'); ?></option>
-                        <option value="interest" <?php selected($filter_list, 'interest'); ?>><?php _e('Next dates', 'gps-courses'); ?></option>
-                    </select>
-
-                    <?php if ($programs): ?>
-                    <select name="program" id="gps-waitlist-program-filter">
-                        <option value=""><?php _e('All programs', 'gps-courses'); ?></option>
-                        <?php foreach ($programs as $program): ?>
-                            <option value="<?php echo (int) $program->term_id; ?>" <?php selected($filter_program, (int) $program->term_id); ?>>
-                                <?php echo esc_html($program->name); ?>
-                            </option>
+                    <div class="gps-wl-seg" role="group" aria-label="<?php esc_attr_e('List type', 'gps-courses'); ?>">
+                        <?php foreach ($segments as $key => $label):
+                            $url = admin_url('admin.php?' . http_build_query($key ? array_merge($seg_args, ['list' => $key]) : $seg_args));
+                            $on = $key === $filter_list; ?>
+                            <a href="<?php echo esc_url($url); ?>"<?php echo $on ? ' class="is-current" aria-current="true"' : ''; ?>><?php echo esc_html($label); ?></a>
                         <?php endforeach; ?>
-                    </select>
-                    <?php endif; ?>
+                    </div>
 
-                    <select name="event_id" id="gps-waitlist-event-filter">
-                        <option value=""><?php _e('All Events', 'gps-courses'); ?></option>
-                        <?php foreach ($events_with_waitlist as $event): ?>
-                            <option value="<?php echo (int) $event->ID; ?>" <?php selected($filter_event, $event->ID); ?>>
-                                <?php echo esc_html(Editions::of($event->ID) ? Editions::label((int) $event->ID) : $event->post_title); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+                    <form class="gps-wl-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" role="search" aria-label="<?php esc_attr_e('Filter entries', 'gps-courses'); ?>">
+                        <input type="hidden" name="page" value="gps-waitlist">
+                        <input type="hidden" name="list" value="<?php echo esc_attr($filter_list); ?>">
 
-                    <select name="status" id="gps-waitlist-status-filter">
-                        <option value=""><?php _e('All Statuses', 'gps-courses'); ?></option>
-                        <option value="waiting" <?php selected($filter_status, 'waiting'); ?>><?php _e('Waiting', 'gps-courses'); ?></option>
-                        <option value="notified" <?php selected($filter_status, 'notified'); ?>><?php _e('Notified', 'gps-courses'); ?></option>
-                        <option value="converted" <?php selected($filter_status, 'converted'); ?>><?php _e('Converted', 'gps-courses'); ?></option>
-                        <option value="expired" <?php selected($filter_status, 'expired'); ?>><?php _e('Expired', 'gps-courses'); ?></option>
-                        <option value="removed" <?php selected($filter_status, 'removed'); ?>><?php _e('Removed', 'gps-courses'); ?></option>
-                        <option value="failed" <?php selected($filter_status, 'failed'); ?>><?php _e('Email failed', 'gps-courses'); ?></option>
-                    </select>
+                        <?php if ($programs): ?>
+                        <div class="gps-set-field">
+                            <label for="gps-waitlist-program-filter"><?php esc_html_e('Program', 'gps-courses'); ?></label>
+                            <select name="program" id="gps-waitlist-program-filter">
+                                <option value=""><?php _e('All programs', 'gps-courses'); ?></option>
+                                <?php foreach ($programs as $program): ?>
+                                    <option value="<?php echo (int) $program->term_id; ?>" <?php selected($filter_program, (int) $program->term_id); ?>>
+                                        <?php echo esc_html($program->name); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <?php endif; ?>
 
-                    <button type="submit" class="button"><?php _e('Filter', 'gps-courses'); ?></button>
-                </form>
+                        <div class="gps-set-field gps-wl-filters__course">
+                            <label for="gps-waitlist-event-filter"><?php esc_html_e('Course', 'gps-courses'); ?></label>
+                            <select name="event_id" id="gps-waitlist-event-filter">
+                                <option value=""><?php _e('All Events', 'gps-courses'); ?></option>
+                                <?php foreach ($events_with_waitlist as $event): ?>
+                                    <option value="<?php echo (int) $event->ID; ?>" <?php selected($filter_event, $event->ID); ?>>
+                                        <?php echo esc_html(Editions::of($event->ID) ? Editions::label((int) $event->ID) : $event->post_title); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="gps-set-field">
+                            <label for="gps-waitlist-status-filter"><?php esc_html_e('Status', 'gps-courses'); ?></label>
+                            <select name="status" id="gps-waitlist-status-filter">
+                                <option value=""><?php _e('All Statuses', 'gps-courses'); ?></option>
+                                <option value="waiting" <?php selected($filter_status, 'waiting'); ?>><?php _e('Waiting', 'gps-courses'); ?></option>
+                                <option value="notified" <?php selected($filter_status, 'notified'); ?>><?php _e('Notified', 'gps-courses'); ?></option>
+                                <option value="converted" <?php selected($filter_status, 'converted'); ?>><?php _e('Converted', 'gps-courses'); ?></option>
+                                <option value="expired" <?php selected($filter_status, 'expired'); ?>><?php _e('Expired', 'gps-courses'); ?></option>
+                                <option value="removed" <?php selected($filter_status, 'removed'); ?>><?php _e('Removed', 'gps-courses'); ?></option>
+                                <option value="failed" <?php selected($filter_status, 'failed'); ?>><?php _e('Email failed', 'gps-courses'); ?></option>
+                            </select>
+                        </div>
+
+                        <div class="gps-wl-filters__actions">
+                            <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-wl-btn"><?php _e('Filter', 'gps-courses'); ?></button>
+                            <?php if ($filtered): ?>
+                                <a class="gps-wl-linkbtn" href="<?php echo esc_url(admin_url('admin.php?' . http_build_query(array_filter(['page' => 'gps-waitlist', 'list' => $filter_list])))); ?>"><?php esc_html_e('Reset', 'gps-courses'); ?></a>
+                            <?php endif; ?>
+                        </div>
+                    </form>
+
+                    <!-- Bulk Actions -->
+                    <div class="gps-waitlist-bulk-actions gps-wl-bulk">
+                        <label class="screen-reader-text" for="gps-waitlist-bulk-action"><?php esc_html_e('Bulk action', 'gps-courses'); ?></label>
+                        <select id="gps-waitlist-bulk-action">
+                            <option value=""><?php _e('Bulk Actions', 'gps-courses'); ?></option>
+                            <option value="remove"><?php _e('Remove Selected', 'gps-courses'); ?></option>
+                            <option value="notify"><?php _e('Notify Selected', 'gps-courses'); ?></option>
+                        </select>
+                        <button type="button" id="gps-waitlist-bulk-apply" class="gps-set-btn gps-set-btn--secondary gps-wl-btn"><?php _e('Apply', 'gps-courses'); ?></button>
+                    </div>
+
+                    <!-- Waitlist Table -->
+                    <div class="gps-wl-scroll" tabindex="0" role="region" aria-labelledby="gps-wl-h">
+                        <table class="gps-wl-table gps-waitlist-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="gps-wl-check">
+                                        <input type="checkbox" id="gps-waitlist-select-all" aria-label="<?php esc_attr_e('Select all', 'gps-courses'); ?>">
+                                    </th>
+                                    <th scope="col"><?php esc_html_e('Person', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Course', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('List', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Joined', 'gps-courses'); ?></th>
+                                    <th scope="col"><?php esc_html_e('Status', 'gps-courses'); ?></th>
+                                    <th scope="col" class="gps-wl-col-actions"><?php esc_html_e('Actions', 'gps-courses'); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php if (empty($entries)): ?>
+                                <tr class="gps-wl-emptyrow">
+                                    <td colspan="7" class="gps-wl-empty">
+                                        <strong><?php _e('No waitlist entries found.', 'gps-courses'); ?></strong>
+                                        <?php if ($filter_list || $filtered): ?>
+                                            <a href="<?php echo esc_url(admin_url('admin.php?page=gps-waitlist')); ?>"><?php esc_html_e('Clear filters', 'gps-courses'); ?></a>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($entries as $entry):
+                                    // ticket 0 = "next dates" list; get_post(0) would return the global post
+                                    $is_interest = (int) $entry->ticket_type_id === 0;
+                                    $ticket = $is_interest ? null : get_post($entry->ticket_type_id);
+                                    $event = $entry->event_id ? get_post($entry->event_id) : null;
+                                    $status_class = 'gps-status-' . $entry->status;
+                                    $full_name = trim($entry->first_name . ' ' . $entry->last_name) ?: '—';
+                                    $pill = isset($pill_for[$entry->status]) ? $pill_for[$entry->status] : '';
+                                ?>
+                                <tr data-id="<?php echo (int) $entry->id; ?>">
+                                    <td class="gps-wl-check">
+                                        <input type="checkbox" class="gps-waitlist-checkbox" value="<?php echo (int) $entry->id; ?>" aria-label="<?php echo esc_attr(sprintf(__('Select %s', 'gps-courses'), $full_name)); ?>">
+                                    </td>
+                                    <td>
+                                        <span class="gps-wl-name"><?php echo esc_html($full_name); ?></span>
+                                        <a class="gps-wl-sub" href="mailto:<?php echo esc_attr($entry->email); ?>"><?php echo esc_html($entry->email); ?></a>
+                                        <?php if (!empty($entry->phone)): ?>
+                                            <span class="gps-wl-sub"><?php echo esc_html($entry->phone); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($event): ?>
+                                            <a class="gps-wl-strong" href="<?php echo esc_url(get_edit_post_link($event->ID)); ?>"><?php echo esc_html($event->post_title); ?></a>
+                                        <?php else: ?>
+                                            <span class="gps-wl-sub"><?php _e('Deleted', 'gps-courses'); ?></span>
+                                        <?php endif; ?>
+                                        <?php if (!$is_interest): ?>
+                                            <span class="gps-wl-sub">
+                                                <?php echo $ticket ? esc_html($ticket->post_title) : esc_html__('Deleted', 'gps-courses'); ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($is_interest): ?>
+                                            <span class="gps-wl-pill is-gold gps-list-next-dates"><?php _e('Next dates', 'gps-courses'); ?></span>
+                                        <?php else: ?>
+                                            <span class="gps-wl-pill"><?php esc_html_e('Sold-out waitlist', 'gps-courses'); ?></span>
+                                            <?php if ($entry->status === 'waiting'): ?>
+                                                <span class="gps-wl-sub gps-position-badge-wrap"><?php echo esc_html(sprintf(__('Position %d', 'gps-courses'), (int) $entry->position)); ?></span>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="gps-wl-nowrap">
+                                        <?php echo esc_html(date_i18n($datetime_format, strtotime($entry->created_at))); ?>
+                                    </td>
+                                    <td>
+                                        <span class="gps-wl-pill <?php echo esc_attr(trim($pill . ' ' . $status_class)); ?>" <?php echo !empty($entry->notes) ? 'title="' . esc_attr($entry->notes) . '"' : ''; ?>>
+                                            <?php echo esc_html('failed' === $entry->status ? __('Email failed', 'gps-courses') : ucfirst($entry->status)); ?>
+                                        </span>
+                                        <?php if ($is_interest && $entry->status === 'notified' && $entry->notified_at): ?>
+                                            <span class="gps-wl-sub"><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($entry->notified_at))); ?></span>
+                                        <?php endif; ?>
+                                        <?php if ($entry->status === 'notified' && $entry->expires_at): ?>
+                                            <span class="gps-wl-sub is-warn">
+                                                <?php
+                                                $remaining = strtotime($entry->expires_at) - time();
+                                                if ($remaining > 0) {
+                                                    $hours = floor($remaining / 3600);
+                                                    $minutes = floor(($remaining % 3600) / 60);
+                                                    printf(__('%dh %dm left', 'gps-courses'), $hours, $minutes);
+                                                } else {
+                                                    _e('Expiring...', 'gps-courses');
+                                                }
+                                                ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="gps-wl-col-actions">
+                                        <div class="gps-wl-actions">
+                                            <?php if ($is_interest && in_array($entry->status, ['waiting', 'notified', 'failed', 'expired'], true)): ?>
+                                                <button type="button" class="gps-wl-action gps-waitlist-notify" data-id="<?php echo (int) $entry->id; ?>" title="<?php esc_attr_e('Email the open dates of this course (or of the next edition in its program)', 'gps-courses'); ?>">
+                                                    <?php echo 'waiting' === $entry->status ? esc_html__('Send dates', 'gps-courses') : esc_html__('Resend', 'gps-courses'); ?>
+                                                </button>
+                                            <?php elseif ($entry->status === 'waiting'): ?>
+                                                <button type="button" class="gps-wl-action gps-waitlist-notify" data-id="<?php echo (int) $entry->id; ?>">
+                                                    <?php _e('Notify', 'gps-courses'); ?>
+                                                </button>
+                                            <?php endif; ?>
+                                            <?php if ($entry->status === 'notified'): ?>
+                                                <button type="button" class="gps-wl-action gps-waitlist-converted" data-id="<?php echo (int) $entry->id; ?>">
+                                                    <?php _e('Converted', 'gps-courses'); ?>
+                                                </button>
+                                            <?php endif; ?>
+                                            <?php if (in_array($entry->status, ['waiting', 'notified'])): ?>
+                                                <button type="button" class="gps-wl-action is-danger gps-waitlist-remove" data-id="<?php echo (int) $entry->id; ?>">
+                                                    <?php _e('Remove', 'gps-courses'); ?>
+                                                </button>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Test Email Section -->
+                <details class="gps-set-card gps-wl-test gps-test-email-section">
+                    <summary><?php _e('Send Test Email', 'gps-courses'); ?></summary>
+                    <p class="gps-wl-lead"><?php _e('Test how waitlist emails look by sending a sample to your email address.', 'gps-courses'); ?></p>
+                    <div class="gps-wl-test__row">
+                        <div class="gps-set-field">
+                            <label for="gps-test-email-address"><?php esc_html_e('Send to', 'gps-courses'); ?></label>
+                            <input type="email"
+                                   id="gps-test-email-address"
+                                   placeholder="<?php esc_attr_e('Enter email address', 'gps-courses'); ?>"
+                                   value="<?php echo esc_attr(wp_get_current_user()->user_email); ?>">
+                        </div>
+                        <div class="gps-set-field">
+                            <label for="gps-test-email-type"><?php esc_html_e('Email', 'gps-courses'); ?></label>
+                            <select id="gps-test-email-type">
+                                <option value="confirmation"><?php _e('Waitlist Confirmation', 'gps-courses'); ?></option>
+                                <option value="spot_available"><?php _e('Spot Available Notification', 'gps-courses'); ?></option>
+                            </select>
+                        </div>
+                        <button type="button" id="gps-send-test-email" class="gps-set-btn gps-set-btn--primary gps-wl-btn">
+                            <?php _e('Send Test Email', 'gps-courses'); ?>
+                        </button>
+                    </div>
+                    <span id="gps-test-email-status" class="gps-wl-test__status" role="status" style="display: none;"></span>
+                </details>
             </div>
-
-            <!-- Bulk Actions -->
-            <div class="gps-waitlist-bulk-actions">
-                <select id="gps-waitlist-bulk-action">
-                    <option value=""><?php _e('Bulk Actions', 'gps-courses'); ?></option>
-                    <option value="remove"><?php _e('Remove Selected', 'gps-courses'); ?></option>
-                    <option value="notify"><?php _e('Notify Selected', 'gps-courses'); ?></option>
-                </select>
-                <button type="button" id="gps-waitlist-bulk-apply" class="button"><?php _e('Apply', 'gps-courses'); ?></button>
-            </div>
-
-            <!-- Waitlist Table -->
-            <table class="wp-list-table widefat fixed striped gps-waitlist-table">
-                <thead>
-                    <tr>
-                        <td class="check-column">
-                            <input type="checkbox" id="gps-waitlist-select-all">
-                        </td>
-                        <th style="width: 50px;"><?php _e('#', 'gps-courses'); ?></th>
-                        <th><?php _e('Name', 'gps-courses'); ?></th>
-                        <th><?php _e('Email', 'gps-courses'); ?></th>
-                        <th><?php _e('Phone', 'gps-courses'); ?></th>
-                        <th><?php _e('Event', 'gps-courses'); ?></th>
-                        <th><?php _e('Ticket Type', 'gps-courses'); ?></th>
-                        <th><?php _e('Status', 'gps-courses'); ?></th>
-                        <th><?php _e('Date', 'gps-courses'); ?></th>
-                        <th><?php _e('Actions', 'gps-courses'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($entries)): ?>
-                        <tr>
-                            <td colspan="10" style="text-align: center; padding: 20px;">
-                                <?php _e('No waitlist entries found.', 'gps-courses'); ?>
-                            </td>
-                        </tr>
-                    <?php else: ?>
-                        <?php foreach ($entries as $entry):
-                            // ticket 0 = "next dates" list; get_post(0) would return the global post
-                            $is_interest = (int) $entry->ticket_type_id === 0;
-                            $ticket = $is_interest ? null : get_post($entry->ticket_type_id);
-                            $event = $entry->event_id ? get_post($entry->event_id) : null;
-                            $status_class = 'gps-status-' . $entry->status;
-                            $full_name = trim($entry->first_name . ' ' . $entry->last_name) ?: '—';
-                        ?>
-                        <tr data-id="<?php echo (int) $entry->id; ?>">
-                            <th class="check-column">
-                                <input type="checkbox" class="gps-waitlist-checkbox" value="<?php echo (int) $entry->id; ?>">
-                            </th>
-                            <td>
-                                <?php if ($entry->status === 'waiting' && !$is_interest): ?>
-                                    <span class="gps-position-badge"><?php echo (int) $entry->position; ?></span>
-                                <?php else: ?>
-                                    <span style="color: #999;">—</span>
-                                <?php endif; ?>
-                            </td>
-                            <td><strong><?php echo esc_html($full_name); ?></strong></td>
-                            <td>
-                                <a href="mailto:<?php echo esc_attr($entry->email); ?>">
-                                    <?php echo esc_html($entry->email); ?>
-                                </a>
-                            </td>
-                            <td><?php echo esc_html($entry->phone ?: '—'); ?></td>
-                            <td>
-                                <?php if ($event): ?>
-                                    <a href="<?php echo get_edit_post_link($event->ID); ?>">
-                                        <?php echo esc_html($event->post_title); ?>
-                                    </a>
-                                <?php else: ?>
-                                    <span style="color: #999;"><?php _e('Deleted', 'gps-courses'); ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <?php if ($is_interest): ?>
-                                    <span class="gps-status-badge gps-list-next-dates" style="background:#f6efe0;color:#6b5426;"><?php _e('Next dates', 'gps-courses'); ?></span>
-                                <?php elseif ($ticket): ?>
-                                    <?php echo esc_html($ticket->post_title); ?>
-                                <?php else: ?>
-                                    <span style="color: #999;"><?php _e('Deleted', 'gps-courses'); ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <span class="gps-status-badge <?php echo esc_attr($status_class); ?>" <?php echo !empty($entry->notes) ? 'title="' . esc_attr($entry->notes) . '"' : ''; ?>>
-                                    <?php echo esc_html('failed' === $entry->status ? __('Email failed', 'gps-courses') : ucfirst($entry->status)); ?>
-                                </span>
-                                <?php if ($is_interest && $entry->status === 'notified' && $entry->notified_at): ?>
-                                    <br><small style="color: #646970;"><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($entry->notified_at))); ?></small>
-                                <?php endif; ?>
-                                <?php if ($entry->status === 'notified' && $entry->expires_at): ?>
-                                    <br><small style="color: #856404;">
-                                        <?php
-                                        $expires = strtotime($entry->expires_at);
-                                        $now = time();
-                                        $remaining = $expires - $now;
-                                        if ($remaining > 0) {
-                                            $hours = floor($remaining / 3600);
-                                            $minutes = floor(($remaining % 3600) / 60);
-                                            printf(__('%dh %dm left', 'gps-courses'), $hours, $minutes);
-                                        } else {
-                                            _e('Expiring...', 'gps-courses');
-                                        }
-                                        ?>
-                                    </small>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <?php echo esc_html(date_i18n(get_option('date_format') . ' ' . get_option('time_format'), strtotime($entry->created_at))); ?>
-                            </td>
-                            <td>
-                                <?php if ($is_interest && in_array($entry->status, ['waiting', 'notified', 'failed', 'expired'], true)): ?>
-                                    <button type="button" class="button button-small gps-waitlist-notify" data-id="<?php echo (int) $entry->id; ?>" title="<?php esc_attr_e('Email the open dates of this course (or of the next edition in its program)', 'gps-courses'); ?>">
-                                        <?php echo 'waiting' === $entry->status ? esc_html__('Send dates', 'gps-courses') : esc_html__('Resend', 'gps-courses'); ?>
-                                    </button>
-                                <?php elseif ($entry->status === 'waiting'): ?>
-                                    <button type="button" class="button button-small gps-waitlist-notify" data-id="<?php echo (int) $entry->id; ?>">
-                                        <?php _e('Notify', 'gps-courses'); ?>
-                                    </button>
-                                <?php endif; ?>
-                                <?php if ($entry->status === 'notified'): ?>
-                                    <button type="button" class="button button-small gps-waitlist-converted" data-id="<?php echo (int) $entry->id; ?>">
-                                        <?php _e('Converted', 'gps-courses'); ?>
-                                    </button>
-                                <?php endif; ?>
-                                <?php if (in_array($entry->status, ['waiting', 'notified'])): ?>
-                                    <button type="button" class="button button-small gps-waitlist-remove" data-id="<?php echo (int) $entry->id; ?>">
-                                        <?php _e('Remove', 'gps-courses'); ?>
-                                    </button>
-                                <?php endif; ?>
-                            </td>
-                        </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
         </div>
         <?php
     }

@@ -1,0 +1,86 @@
+/* GPS taxonomies (gps_event_category, gps_event_tag, gps_course_program):
+ * edit-tags.php and term.php, under the GPS hub nav. Light touch: same
+ * markup, the GPS card, table and button look. Scoped to body.gps-tax-screen
+ * (added by Admin_Screens on those screens only). */
+
+body.gps-tax-screen {
+    --tx-navy: #13254d;
+    --tx-navy-dark: #0c1a3a;
+    --tx-blue: #0B52AC;
+    --tx-line: #e3e7ee;
+    --tx-soft: #eef1f6;
+    --tx-muted: #5b6880;
+    --tx-text: #17213a;
+}
+body.gps-tax-screen #wpbody-content .wrap {
+    margin: 12px 20px 40px 2px; padding: 24px; background: #f1f3f7; border-radius: 12px;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+    color: var(--tx-text);
+}
+body.gps-tax-screen .wrap > h1,
+body.gps-tax-screen .wrap > h1.wp-heading-inline {
+    margin: 0 0 16px; padding: 0; font-size: 26px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; color: var(--tx-navy);
+}
+body.gps-tax-screen .wrap > .notice,
+body.gps-tax-screen .wrap > #message { border-radius: 8px; }
+body.gps-tax-screen .wrap .subtitle { color: var(--tx-muted); }
+body.gps-tax-screen .wrap a { color: var(--tx-blue); }
+body.gps-tax-screen .wrap a:hover { color: var(--tx-navy); }
+
+/* Cards: add-term form, the list, the edit form */
+body.gps-tax-screen #col-left .form-wrap,
+body.gps-tax-screen #col-right .col-wrap > form#posts-filter,
+body.gps-tax-screen #edittag {
+    background: #fff; border: 1px solid var(--tx-line); border-radius: 12px; padding: 20px 22px;
+}
+body.gps-tax-screen #col-left .form-wrap > h2,
+body.gps-tax-screen #edittag + h2,
+body.gps-tax-screen #col-right h2 { margin: 0 0 14px; font-size: 18px; font-weight: 700; color: var(--tx-navy); }
+body.gps-tax-screen #col-right .search-form { margin-bottom: 12px; }
+body.gps-tax-screen .form-field label,
+body.gps-tax-screen .form-table th label { font-weight: 600; color: #3b4a63; }
+body.gps-tax-screen .form-field p,
+body.gps-tax-screen .form-table .description { color: var(--tx-muted); }
+body.gps-tax-screen .form-wrap input[type="text"],
+body.gps-tax-screen .form-wrap input[type="search"],
+body.gps-tax-screen .form-wrap select,
+body.gps-tax-screen .form-wrap textarea,
+body.gps-tax-screen #edittag input[type="text"],
+body.gps-tax-screen #edittag select,
+body.gps-tax-screen #edittag textarea { border-color: #c9d1dd; border-radius: 8px; }
+body.gps-tax-screen .form-wrap input:focus,
+body.gps-tax-screen .form-wrap select:focus,
+body.gps-tax-screen .form-wrap textarea:focus,
+body.gps-tax-screen #edittag input:focus,
+body.gps-tax-screen #edittag select:focus,
+body.gps-tax-screen #edittag textarea:focus { border-color: var(--tx-blue); box-shadow: 0 0 0 1px var(--tx-blue); }
+
+/* List table */
+body.gps-tax-screen table.wp-list-table { border: 0; box-shadow: none; }
+body.gps-tax-screen table.wp-list-table thead th,
+body.gps-tax-screen table.wp-list-table tfoot th,
+body.gps-tax-screen table.wp-list-table thead td,
+body.gps-tax-screen table.wp-list-table tfoot td { color: var(--tx-muted); font-weight: 600; border-bottom-color: var(--tx-line); }
+body.gps-tax-screen table.wp-list-table.striped > tbody > :nth-child(odd) { background: #fafbfd; }
+body.gps-tax-screen table.wp-list-table td,
+body.gps-tax-screen table.wp-list-table th { vertical-align: middle; }
+body.gps-tax-screen table.wp-list-table .row-title { font-weight: 700; color: var(--tx-navy); }
+body.gps-tax-screen .tablenav .button,
+body.gps-tax-screen .search-form .button { border-radius: 8px; border-color: #d5dbe5; color: var(--tx-navy); font-weight: 600; }
+
+/* Primary buttons */
+body.gps-tax-screen .wrap .button-primary {
+    background: var(--tx-navy); border-color: var(--tx-navy); color: #fff; border-radius: 8px; font-weight: 600; box-shadow: none; text-shadow: none;
+}
+body.gps-tax-screen .wrap .button-primary:hover,
+body.gps-tax-screen .wrap .button-primary:focus { background: var(--tx-navy-dark); border-color: var(--tx-navy-dark); color: #fff; }
+body.gps-tax-screen .wrap .page-title-action {
+    border-radius: 8px; border: 1.5px solid var(--tx-navy); background: #fff; color: var(--tx-navy); font-weight: 600;
+}
+body.gps-tax-screen .wrap .page-title-action:hover { background: var(--tx-soft); color: var(--tx-navy); }
+body.gps-tax-screen .wrap a:focus-visible,
+body.gps-tax-screen .wrap .button:focus-visible { outline: 2px solid var(--tx-blue); outline-offset: 2px; box-shadow: none; }
+
+@media (max-width: 782px) {
+    body.gps-tax-screen #wpbody-content .wrap { padding: 16px; }
+}

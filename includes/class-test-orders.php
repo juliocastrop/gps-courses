@@ -280,10 +280,12 @@ class Test_Orders {
         wp_nonce_field('gps_test_order_save', self::NONCE);
         ?>
         <input type="hidden" name="gps_test_order_present" value="1">
-        <label style="display:flex;gap:6px;align-items:flex-start;">
-            <input type="checkbox" name="gps_test_order" value="yes" <?php checked($on); ?>>
-            <span><?php esc_html_e('Test order — exclude from GPS reports', 'gps-courses'); ?></span>
-        </label>
+        <div class="gps-mb">
+            <label class="gps-mb-check">
+                <input type="checkbox" name="gps_test_order" value="yes" <?php checked($on); ?>>
+                <span><?php esc_html_e('Test order — exclude from GPS reports', 'gps-courses'); ?></span>
+            </label>
+        </div>
         <?php
     }
 

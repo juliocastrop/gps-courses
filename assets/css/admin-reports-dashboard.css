@@ -301,3 +301,13 @@
 @media (prefers-reduced-motion: no-preference) {
     #gps-rd .gps-rd-bar__seg, #gps-rd .gps-rd-meter > span { transition: height .2s ease, width .2s ease; }
 }
+
+/* QR codes view (QR_Dashboard::render_view) */
+#gps-rd .gps-rd-qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+#gps-rd .gps-rd-qr-chart { position: relative; min-width: 0; }
+#gps-rd .gps-rd-qr-empty { min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+#gps-rd .gps-rd-qr-empty a { display: inline-flex; align-items: center; min-height: 36px; font-weight: 600; }
+#gps-rd .gps-rd-table code { font-size: 12.5px; background: var(--rd-line-soft); padding: 2px 6px; border-radius: 5px; }
+@media screen and (max-width: 480px) {
+    #gps-rd .gps-rd-qr-grid { grid-template-columns: 1fr; }
+}
