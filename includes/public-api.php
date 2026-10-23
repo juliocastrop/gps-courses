@@ -165,7 +165,21 @@ if (!function_exists('gpsc_interest_add')) {
  * - gpsc_program_for_product($product_id) which course / seminar / session a product sells
  * - gpsc_is_test_order($order)           test orders never count as conversions
  * - gpsc_waitlist_add(), gpsc_waitlist_status(), gpsc_interest_add() (above) for the lists
+ * - gpsc_seminars_offered()              false while the Monthly Seminars are hidden from the public
+ *
+ * Monthly Seminars hidden (Settings › Monthly Seminars › Public visibility = Hidden):
+ * gpsc_catalog() lists no seminars and adds 'seminars_offered' => false;
+ * gpsc_seminar_availability() adds 'offered' => false with no seats or single
+ * sessions on sale and no waitlist; gpsc_program_for_product() adds 'offered' => false
+ * for a seminar or session product. While visible, every result is as before.
  */
+
+if (!function_exists('gpsc_seminars_offered')) {
+    /** Is the Monthly Seminars program offered on the public site? */
+    function gpsc_seminars_offered() {
+        return !class_exists('\GPSC\Seminars') || \GPSC\Seminars::is_public();
+    }
+}
 
 if (!function_exists('gpsc_course_availability')) {
     /**
@@ -378,7 +392,7 @@ if (!function_exists('gpsc_seminar_availability')) {
         }
 
         $spots = max(0, $capacity - $enrolled);
-        return [
+        $out   = [
             'id'               => $seminar_id,
             'title'            => html_entity_decode(get_the_title($seminar_id), ENT_QUOTES, 'UTF-8'),
             'url'              => (string) get_permalink($seminar_id),
@@ -397,6 +411,23 @@ if (!function_exists('gpsc_seminar_availability')) {
             'next_session'     => $next,
             'sessions'         => $sessions,
         ];
+        if (!gpsc_seminars_offered()) {
+            // Program hidden from the public: same shape, nothing on sale
+            $out['offered']          = false;
+            $out['spots_left']       = 0;
+            $out['is_full']          = true;
+            $out['waitlist_enabled'] = false;
+            foreach ($out['sessions'] as &$row) {
+                $row['single_price']      = null;
+                $row['single_seats_left'] = null;
+            }
+            unset($row);
+            if ($out['next_session']) {
+                $out['next_session']['single_price']      = null;
+                $out['next_session']['single_seats_left'] = null;
+            }
+        }
+        return $out;
     }
 }
 
@@ -416,7 +447,7 @@ if (!function_exists('gpsc_program_for_product')) {
             return null;
         }
         if (array_key_exists($product_id, $cache)) {
-            return $cache[$product_id];
+            return gpsc_program_offered($cache[$product_id]);
         }
 
         $found   = null;
@@ -458,7 +489,18 @@ if (!function_exists('gpsc_program_for_product')) {
             }
         }
 
-        return $cache[$product_id] = $found;
+        $cache[$product_id] = $found;
+        return gpsc_program_offered($found);
+    }
+}
+
+if (!function_exists('gpsc_program_offered')) {
+    /** @internal gpsc_program_for_product(): 'offered' => false on a seminar / session while the seminars are hidden. */
+    function gpsc_program_offered($found) {
+        if (is_array($found) && 'course' !== $found['type'] && !gpsc_seminars_offered()) {
+            $found['offered'] = false;
+        }
+        return $found;
     }
 }
 
@@ -723,7 +765,7 @@ if (!function_exists('gpsc_catalog')) {
         $key   = 'gpsc_catalog_' . md5($today . '|' . (int) get_option('gpsc_catalog_ver', 0) . '|' . gpsc_api_version());
         $data  = get_transient($key);
         if (is_array($data)) {
-            return $data;
+            return gpsc_catalog_offered($data);
         }
 
         $courses = [];
@@ -857,6 +899,20 @@ if (!function_exists('gpsc_catalog')) {
             ],
         ];
         set_transient($key, $data, 15 * MINUTE_IN_SECONDS);
+        return gpsc_catalog_offered($data);
+    }
+}
+
+if (!function_exists('gpsc_catalog_offered')) {
+    /**
+     * @internal gpsc_catalog(): no seminars (and 'seminars_offered' => false) while they are
+     * hidden from the public. The cached catalog keeps them, so showing them again is instant.
+     */
+    function gpsc_catalog_offered(array $data) {
+        if (!gpsc_seminars_offered()) {
+            $data['seminars']         = [];
+            $data['seminars_offered'] = false;
+        }
         return $data;
     }
 }

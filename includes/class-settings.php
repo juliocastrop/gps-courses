@@ -19,7 +19,8 @@ if (!defined('ABSPATH')) exit;
  *   pages            gps_site_pages_settings     template switches (Course_Page, Seminar_Page,
  *                                                About_Page, Contact_Page, Account_Tabs)
  *   course-defaults  gps_course_page_settings    refund policy, FAQs, sponsors (Course_Page)
- *   seminars         gps_seminar_page_settings   moderator, topics, FAQs (Seminar_Page)
+ *   seminars         gps_seminar_visibility_settings  gps_seminars_public (Seminar_Visibility)
+ *                    gps_seminar_page_settings   moderator, topics, FAQs (Seminar_Page)
  *   tickets          gps_ticket_settings         ticket prefix, product category (here)
  *   audience         (admin-post forms)          topics and roles (Audience_Admin)
  */
@@ -165,7 +166,7 @@ class Settings {
             'test-orders'     => [__('Test orders', 'gps-courses'), __('Kept out of reports', 'gps-courses')],
             'pages'           => [__('Website pages', 'gps-courses'), __('GPS design switches, topic pages', 'gps-courses')],
             'course-defaults' => [__('Course defaults', 'gps-courses'), __('Refund policy, FAQs, sponsors', 'gps-courses')],
-            'seminars'        => [__('Monthly Seminars', 'gps-courses'), __('Moderator, topics, policies', 'gps-courses')],
+            'seminars'        => [__('Monthly Seminars', 'gps-courses'), __('Visibility, moderator, topics, policies', 'gps-courses')],
             'tickets'         => [__('Tickets & QR', 'gps-courses'), __('Code prefix, product category', 'gps-courses')],
             'audience'        => [__('Topics and roles', 'gps-courses'), __('Forms, sign-ups, reports, CRM tags', 'gps-courses')],
         ];
@@ -265,6 +266,9 @@ class Settings {
                             }
                             break;
                         case 'seminars':
+                            if (class_exists(__NAMESPACE__ . '\\Seminar_Visibility')) {
+                                Seminar_Visibility::render_settings_card();
+                            }
                             if (class_exists(__NAMESPACE__ . '\\Seminar_Page')) {
                                 Seminar_Page::render_settings_tab();
                             }

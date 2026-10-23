@@ -183,7 +183,7 @@ class Contact_Page {
         if ($archive) {
             $links[] = ['label' => __('Upcoming courses', 'gps-courses'), 'url' => $archive];
         }
-        $seminar = get_posts([
+        $seminar = !Seminars::is_public() ? [] : get_posts([ // no link while the seminars are hidden
             'post_type'   => 'product',
             'post_status' => 'publish',
             'numberposts' => 1,
@@ -205,7 +205,9 @@ class Contact_Page {
         return apply_filters('gpsc_contact_page_data', [
             'title'    => __('Contact GPS Dental Training', 'gps-courses'),
             'gold'     => __("We'd like to hear from you", 'gps-courses'),
-            'tagline'  => __('Questions about a course, the monthly seminars, CE credits or sponsorship? Send us a message and our team will get back to you.', 'gps-courses'),
+            'tagline'  => Seminars::is_public()
+                ? __('Questions about a course, the monthly seminars, CE credits or sponsorship? Send us a message and our team will get back to you.', 'gps-courses')
+                : __('Questions about a course, CE credits or sponsorship? Send us a message and our team will get back to you.', 'gps-courses'),
             'email'    => class_exists(__NAMESPACE__ . '\\Course_Page') ? Course_Page::contact_email() : get_option('admin_email'),
             'venue'    => $venue,
             'street'   => $street,

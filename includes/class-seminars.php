@@ -499,6 +499,18 @@ class Seminars {
     /** admin-post.php action of the Registrants "Resend QR" button. */
     const ACTION_RESEND_QR = 'gps_seminar_resend_qr';
 
+    /** Option 'yes' | 'no' (Settings › Monthly Seminars › Public visibility). */
+    const OPT_PUBLIC = 'gps_seminars_public';
+
+    /**
+     * Is the Monthly Seminars program shown on the public site? 'no' pauses it
+     * there (Seminar_Visibility and the public builders); data, admin screens,
+     * check-in, certificates and current registrants keep working. Default 'yes'.
+     */
+    public static function is_public() {
+        return (bool) apply_filters('gpsc_seminars_public', 'no' !== get_option(self::OPT_PUBLIC, 'yes'));
+    }
+
     /**
      * Published programs, the current one first: a program whose sessions
      * run through today, then one marked Active, then one with sessions still

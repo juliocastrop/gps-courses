@@ -18,7 +18,8 @@ defined('ABSPATH') || exit;
     <ul class="gps-auth__perks">
         <li><span class="gps-auth__ico" aria-hidden="true">QR</span><span><b><?php esc_html_e('Your tickets', 'gps-courses'); ?></b><?php esc_html_e('QR codes ready for check-in on course day', 'gps-courses'); ?></span></li>
         <li><span class="gps-auth__ico" aria-hidden="true">CE</span><span><b><?php esc_html_e('CE credits and certificates', 'gps-courses'); ?></b><?php esc_html_e('Every credit you earn, with a downloadable certificate', 'gps-courses'); ?></span></li>
-        <li><span class="gps-auth__ico" aria-hidden="true">10</span><span><b><?php esc_html_e('Monthly seminars', 'gps-courses'); ?></b><?php esc_html_e('Track your 10 sessions and your makeup session', 'gps-courses'); ?></span></li>
+        <?php if (\GPSC\Seminars::is_public()) : ?><li><span class="gps-auth__ico" aria-hidden="true">10</span><span><b><?php esc_html_e('Monthly seminars', 'gps-courses'); ?></b><?php esc_html_e('Track your 10 sessions and your makeup session', 'gps-courses'); ?></span></li>
+<?php endif; ?>
     </ul>
     <p class="gps-auth__pace"><?php esc_html_e('Nationally Approved PACE Program Provider for FAGD/MAGD credit.', 'gps-courses'); ?></p>
 </aside>

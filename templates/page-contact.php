@@ -117,7 +117,7 @@ get_header();
             <div class="gps-cp-wrap gps-cp-band__inner">
                 <div>
                     <h2 class="gps-cp-band__title" id="gps-cp-band-h"><?php esc_html_e('Need an answer right now?', 'gps-courses'); ?></h2>
-                    <p class="gps-cp-band__sub"><?php esc_html_e('GIA, our AI assistant, knows our courses, dates and seminars.', 'gps-courses'); ?></p>
+                    <p class="gps-cp-band__sub"><?php echo \GPSC\Seminars::is_public() ? esc_html__('GIA, our AI assistant, knows our courses, dates and seminars.', 'gps-courses') : esc_html__('GIA, our AI assistant, knows our courses and dates.', 'gps-courses'); ?></p>
                 </div>
                 <a class="gps-cp-btn gps-cp-btn--gold gps-ct-gia" href="#message"><?php esc_html_e('Chat with GIA', 'gps-courses'); ?></a>
             </div>

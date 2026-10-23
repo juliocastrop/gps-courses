@@ -475,8 +475,11 @@ class About_Page {
         ];
     }
 
-    /** Monthly seminar product URL, or ''. */
+    /** Monthly seminar product URL, or '' (also while the seminars are hidden: no club section, no hero button). */
     public static function seminar_url() {
+        if (!Seminars::is_public()) {
+            return '';
+        }
         $ids = get_posts([
             'post_type'   => 'product',
             'post_status' => 'publish',

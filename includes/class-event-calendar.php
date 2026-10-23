@@ -160,6 +160,9 @@ class Event_Calendar {
 
         $a['id']        = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $a['id']);
         $a['base_type'] = in_array($a['base_type'], self::TYPES, true) ? $a['base_type'] : 'all';
+        if ('courses' !== $a['base_type'] && !Seminars::is_public()) {
+            $a['base_type'] = 'courses'; // seminars hidden from the public: no seminar chips, legend or sessions
+        }
         if ('all' !== $a['base_type'] || !in_array($a['type'], self::TYPES, true)) {
             $a['type'] = $a['base_type'];
         }
@@ -323,6 +326,9 @@ class Event_Calendar {
     protected static function cache_key(array $parts) {
         $parts[] = self::today();
         $parts[] = (string) get_option('gpsc_catalog_ver', 0);
+        if (!Seminars::is_public()) {
+            $parts[] = 'no-seminars'; // never serve a list cached while the seminars were public
+        }
         return 'gpsc_cal_' . md5(wp_json_encode($parts));
     }
 
@@ -412,7 +418,7 @@ class Event_Calendar {
     /** Published seminar sessions between two dates (optionally the first $limit). */
     protected static function sessions($from, $to, $limit = 0) {
         global $wpdb;
-        if (!self::sessions_table_exists()) {
+        if (!Seminars::is_public() || !self::sessions_table_exists()) {
             return [];
         }
         $table = $wpdb->prefix . 'gps_seminar_sessions';

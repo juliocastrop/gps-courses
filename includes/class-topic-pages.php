@@ -166,6 +166,11 @@ class Topic_Pages {
                 'related'  => ['dental-implant-courses', 'pace-ce-credits'],
             ],
         ];
+        if (!Seminars::is_public()) {
+            // Program hidden from the public: the hub no longer mentions the study club
+            $topics['hub']['lead'] = __('Hands-on courses in Duluth, Georgia (Atlanta metro), grouped by what you want to learn.', 'gps-courses');
+            $topics['hub']['desc'] = __('Hands-on dental CE by topic: implant courses, digital dentistry, PRF, pink esthetics and PACE CE credit at GPS Dental Training in Duluth, GA.', 'gps-courses');
+        }
         return apply_filters('gpsc_topics', $topics);
     }
 
@@ -244,8 +249,11 @@ class Topic_Pages {
         return isset($map[$key]) ? (int) $map[$key] : 0;
     }
 
-    /** Link to a published topic page, or ''. */
+    /** Link to a published topic page, or ''. A seminar topic has none while the seminars are hidden. */
     public static function url($key) {
+        if (!Seminars::is_public() && 'seminar' === (self::topic($key)['kind'] ?? '')) {
+            return ''; // off the hub, related links, llms.txt (its page redirects: Seminar_Visibility)
+        }
         $id = self::page_id($key);
         return $id ? (string) get_permalink($id) : '';
     }

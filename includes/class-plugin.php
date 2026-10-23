@@ -68,6 +68,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-home-sections.php';
         require_once GPSC_PATH . 'includes/class-course-page.php';
         require_once GPSC_PATH . 'includes/class-seminar-page.php';
+        require_once GPSC_PATH . 'includes/class-seminar-visibility.php';
         require_once GPSC_PATH . 'includes/class-contact-page.php';
         require_once GPSC_PATH . 'includes/class-about-page.php';
         require_once GPSC_PATH . 'includes/class-topic-pages.php';
@@ -165,6 +166,7 @@ class Plugin {
         Home_Sections::init();
         Course_Page::init();
         Seminar_Page::init();
+        Seminar_Visibility::init(); // Settings › Monthly Seminars › Public visibility: pause the program on the public site
         Contact_Page::init();
         About_Page::init(); // About page + faculty profiles (/team/<name>/)
         Topic_Pages::init(); // Explore by topic: evergreen topic pages built from the course data

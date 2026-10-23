@@ -475,6 +475,9 @@ class Account_Tabs {
 
     /** The seminar's product page (or the first seminar product). */
     protected static function seminar_url($seminar_id) {
+        if (!Seminars::is_public()) {
+            return ''; // the product page redirects while the seminars are hidden: no "Program details" link
+        }
         $pid = $seminar_id ? (int) get_post_meta($seminar_id, '_gps_seminar_product_id', true) : 0;
         if ($pid && 'publish' === get_post_status($pid)) {
             return (string) get_permalink($pid);

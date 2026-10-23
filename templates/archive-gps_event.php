@@ -39,6 +39,13 @@ get_header();
                         <?php Course_Catalog::render_card($c, $i); ?>
                     <?php endforeach; ?>
                 </div>
+            <?php elseif (!\GPSC\Seminars::is_public()) : ?>
+                <div class="gps-catalog__empty">
+                    <p><strong><?php esc_html_e('New dates are being scheduled.', 'gps-courses'); ?></strong> <?php esc_html_e('Contact us to hear about the next course first.', 'gps-courses'); ?></p>
+                    <p>
+                        <a class="gps-ccard__btn gps-ccard__btn--inline" href="<?php echo esc_url(home_url('/contact/')); ?>"><?php esc_html_e('Contact us', 'gps-courses'); ?></a>
+                    </p>
+                </div>
             <?php else : ?>
                 <div class="gps-catalog__empty">
                     <p><strong><?php esc_html_e('New dates are being scheduled.', 'gps-courses'); ?></strong> <?php esc_html_e('Follow our monthly seminars or contact us to hear about the next course first.', 'gps-courses'); ?></p>

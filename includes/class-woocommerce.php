@@ -2251,9 +2251,10 @@ class Woo {
                     <?php endif; ?>
 
                     <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e2e8f0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                        <a href="<?php echo get_permalink($registration->seminar_id); ?>" class="woocommerce-button button view">
+                        <?php if (Seminars::is_public()) : // the seminar pages redirect while hidden from the public ?><a href="<?php echo get_permalink($registration->seminar_id); ?>" class="woocommerce-button button view">
                             <?php _e('View Seminar Details', 'gps-courses'); ?>
                         </a>
+<?php endif; ?>
 
                         <?php if ($can_request_makeup && !empty($missed_sessions) && !$pending_makeup_request): ?>
                         <button type="button"

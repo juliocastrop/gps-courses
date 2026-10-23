@@ -84,7 +84,7 @@ $next  = $gps['next'];
             ?></span>
         </a>
 
-        <?php $sem = $gps['seminar']; ?>
+        <?php $sem = $gps['seminar']; if ($sem || \GPSC\Seminar_Visibility::show_account_tab()) : // seminars hidden: only for registrants ?>
         <a class="gps-stat" href="<?php echo esc_url($sem ? $sem['url'] : wc_get_account_endpoint_url('gps-seminars')); ?>">
             <span class="gps-stat__k"><?php esc_html_e('Monthly seminars', 'gps-courses'); ?></span>
             <?php if ($sem) : ?>
@@ -105,6 +105,7 @@ $next  = $gps['next'];
                 <span class="gps-stat__s"><?php esc_html_e('Not enrolled yet', 'gps-courses'); ?></span>
             <?php endif; ?>
         </a>
+<?php endif; ?>
 
         <a class="gps-stat" href="<?php echo esc_url($gps['credits']['url']); ?>">
             <span class="gps-stat__k"><?php esc_html_e('Certificates', 'gps-courses'); ?></span>

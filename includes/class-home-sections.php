@@ -188,6 +188,9 @@ class Home_Sections {
      * first (gpsc_catalog()), else the newest seminar with a published product.
      */
     public static function seminar_product_id() {
+        if (!Seminars::is_public()) {
+            return 0; // program hidden from the public (Settings › Monthly Seminars)
+        }
         $order = [];
         if (function_exists('gpsc_catalog')) {
             $catalog = gpsc_catalog();

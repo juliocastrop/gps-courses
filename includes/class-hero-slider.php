@@ -336,6 +336,9 @@ class Hero_Slider {
                 }
                 $slides = array_merge($slides, $built);
             } elseif ('seminar' === $type) {
+                if (!Seminars::is_public()) {
+                    continue; // program hidden from the public (Settings › Monthly Seminars)
+                }
                 $slide = self::seminar_slide((array) ($catalog['seminars'] ?? []), $item);
                 if (!$slide && $is_editor) {
                     $slide = self::seminar_slide(self::sample_seminars(), $item);
@@ -366,7 +369,7 @@ class Hero_Slider {
         }
         $label = trim((string) ($item['tab_label'] ?? '')) ?: ($headline ?: $gold);
 
-        return [
+        $slide = [
             'type'      => 'manual',
             'eyebrow'   => trim((string) ($item['eyebrow'] ?? '')),
             'chips'     => [],
@@ -381,6 +384,16 @@ class Hero_Slider {
             'aside'     => null,
             'tab'       => $label,
         ];
+        if (!Seminars::is_public()) {
+            // Program hidden: no button to its pages, no stock "and monthly seminars" phrase
+            foreach (['primary', 'secondary'] as $b) {
+                if ($slide[$b] && Seminar_Visibility::is_seminar_url($slide[$b]['url'])) {
+                    $slide[$b] = null;
+                }
+            }
+            $slide['line'] = Seminar_Visibility::copy($slide['line']);
+        }
+        return $slide;
     }
 
     /** Elementor DATE_TIME value ("Y-m-d" or "Y-m-d H:i") to a comparable string. */

@@ -208,7 +208,7 @@ class Upcoming_Courses_Widget extends Base_Widget {
                     'logo'    => Home_Sections::pace_logo_url(),
                     'eyebrow' => $s['ce_eyebrow'] ?? '',
                     'title'   => $s['ce_title'] ?? '',
-                    'text'    => $s['ce_text'] ?? '',
+                    'text'    => \GPSC\Seminar_Visibility::copy($s['ce_text'] ?? ''), // as is unless the seminars are hidden
                     'label'   => $s['ce_link_label'] ?? '',
                     'url'     => function_exists('wc_get_account_endpoint_url') ? wc_get_account_endpoint_url('gps-ce-credits') : home_url('/my-account/gps-ce-credits/'),
                 ]);

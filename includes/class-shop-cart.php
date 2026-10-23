@@ -66,7 +66,9 @@ class Shop_Cart {
             return $description;
         }
         if (is_cart() || is_checkout() || is_account_page()) {
-            return __('Register for hands-on dental CE courses and monthly seminars at GPS Dental Training in Duluth, GA.', 'gps-courses');
+            return Seminars::is_public()
+                ? __('Register for hands-on dental CE courses and monthly seminars at GPS Dental Training in Duluth, GA.', 'gps-courses')
+                : __('Register for hands-on dental CE courses at GPS Dental Training in Duluth, GA.', 'gps-courses');
         }
         return $description;
     }
@@ -121,7 +123,8 @@ class Shop_Cart {
             <p class="gps-cart-empty__text"><?php esc_html_e('Find your next hands-on course and earn CE credits with GPS Dental Training.', 'gps-courses'); ?></p>
             <div class="gps-cart-empty__acts">
                 <a class="gps-cbtn gps-cbtn--navy" href="<?php echo esc_url($courses); ?>"><?php esc_html_e('Browse courses', 'gps-courses'); ?></a>
-                <a class="gps-cbtn gps-cbtn--line" href="<?php echo esc_url($seminars); ?>"><?php esc_html_e('Monthly seminars', 'gps-courses'); ?></a>
+                <?php if (Seminars::is_public()) : ?><a class="gps-cbtn gps-cbtn--line" href="<?php echo esc_url($seminars); ?>"><?php esc_html_e('Monthly seminars', 'gps-courses'); ?></a>
+<?php endif; ?>
             </div>
         </div>
         <?php

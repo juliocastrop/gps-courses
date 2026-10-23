@@ -146,7 +146,7 @@ class AI_Search {
         if ('' === $which || is_admin()) {
             return;
         }
-        $key  = 'gpsc_' . str_replace('-', '_', $which) . '_' . md5(current_time('Y-m-d') . '|' . (int) get_option('gpsc_catalog_ver', 0) . '|' . GPSC_VERSION);
+        $key  = 'gpsc_' . str_replace('-', '_', $which) . '_' . md5(current_time('Y-m-d') . '|' . (int) get_option('gpsc_catalog_ver', 0) . '|' . GPSC_VERSION . (Seminars::is_public() ? '' : '|no-seminars'));
         $body = get_transient($key);
         if (!is_string($body) || '' === $body) {
             $body = 'llms' === $which ? self::llms_txt() : self::llms_full_txt();
@@ -218,7 +218,7 @@ class AI_Search {
             $pages[] = '- [All courses](' . $archive . '): upcoming hands-on courses with dates, CE credits and prices';
         }
         foreach ([
-            'about-us' => 'About GPS: the training center, its team and its study club',
+            'about-us' => Seminars::is_public() ? 'About GPS: the training center, its team and its study club' : 'About GPS: the training center and its team',
             'contact'  => 'Contact GPS Dental Training',
         ] as $slug => $label) {
             $p = get_page_by_path($slug);
@@ -237,9 +237,16 @@ class AI_Search {
         return apply_filters('gpsc_llms_key_pages', $pages);
     }
 
+    /** One-line description of GPS (llms.txt, Organization schema); no seminars while they are hidden. */
+    protected static function description() {
+        return Seminars::is_public()
+            ? 'Hands-on continuing education (CE) courses and monthly study-club seminars for dentists in implant, restorative and digital dentistry, in Duluth, Georgia (USA). Founded by Dr. Carlos Castro, DDS, FACP, board-certified prosthodontist.'
+            : 'Hands-on continuing education (CE) courses for dentists in implant, restorative and digital dentistry, in Duluth, Georgia (USA). Founded by Dr. Carlos Castro, DDS, FACP, board-certified prosthodontist.';
+    }
+
     protected static function intro() {
         $name = self::plain(get_bloginfo('name'));
-        $desc = apply_filters('gpsc_llms_description', 'Hands-on continuing education (CE) courses and monthly study-club seminars for dentists in implant, restorative and digital dentistry, in Duluth, Georgia (USA). Founded by Dr. Carlos Castro, DDS, FACP, board-certified prosthodontist.');
+        $desc = apply_filters('gpsc_llms_description', self::description());
         return ['# ' . $name, '', '> ' . $desc, ''];
     }
 
@@ -669,7 +676,7 @@ class AI_Search {
             $data['email'] = Course_Page::contact_email();
         }
         if (empty($data['description'])) {
-            $data['description'] = apply_filters('gpsc_llms_description', 'Hands-on continuing education (CE) courses and monthly study-club seminars for dentists in implant, restorative and digital dentistry, in Duluth, Georgia (USA). Founded by Dr. Carlos Castro, DDS, FACP, board-certified prosthodontist.');
+            $data['description'] = apply_filters('gpsc_llms_description', self::description());
         }
         if (empty($data['contactPoint']) && class_exists(__NAMESPACE__ . '\\Course_Page')) {
             $point = ['@type' => 'ContactPoint', 'contactType' => 'customer service', 'email' => Course_Page::contact_email()];

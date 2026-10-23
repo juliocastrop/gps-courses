@@ -51,7 +51,8 @@ class Page_Faqs {
     public static function sets() {
         $sets = [
             'home' => [
-                ['q' => __('What is GPS Dental Training?', 'gps-courses'), 'a' => __('A training center in Duluth, Georgia (Atlanta metro) offering hands-on continuing education courses and a monthly study club for dentists in surgical, restorative and digital dentistry. It was founded by Dr. Carlos A. Castro, DDS, FACP, a board-certified prosthodontist.', 'gps-courses')],
+                ['q' => __('What is GPS Dental Training?', 'gps-courses'), 'a' => __('A training center in Duluth, Georgia (Atlanta metro) offering hands-on continuing education courses and a monthly study club for dentists in surgical, restorative and digital dentistry. It was founded by Dr. Carlos A. Castro, DDS, FACP, a board-certified prosthodontist.', 'gps-courses'),
+                    'a_no_seminars' => __('A training center in Duluth, Georgia (Atlanta metro) offering hands-on continuing education courses for dentists in surgical, restorative and digital dentistry. It was founded by Dr. Carlos A. Castro, DDS, FACP, a board-certified prosthodontist.', 'gps-courses')],
                 ['q' => __('Are the courses accredited for CE?', 'gps-courses'), 'a' => __('Yes. GPS Dental Training is a Nationally Approved PACE Program Provider for FAGD/MAGD credit (Provider ID #{pace_id}).', 'gps-courses')],
                 ['q' => __('Who are the courses for?', 'gps-courses'), 'a' => __('Dentists, dental technicians and dental assistants, depending on the course. Each course page lists who should attend and any prerequisites.', 'gps-courses')],
                 ['q' => __('How do I register?', 'gps-courses'), 'a' => __('Choose a course and register online. Your ticket with its QR code arrives by email right after payment and is also saved in My Account.', 'gps-courses')],
@@ -60,14 +61,32 @@ class Page_Faqs {
             'about' => [
                 ['q' => __('Who founded GPS Dental Training?', 'gps-courses'), 'a' => __('Dr. Carlos A. Castro, DDS, FACP, a board-certified prosthodontist and Fellow of the American College of Prosthodontists.', 'gps-courses')],
                 ['q' => __('Where do the courses take place?', 'gps-courses'), 'a' => __('In the clinical setting of the Dental Implant Center of Georgia Prosthodontics and its in-house laboratory, Prostho Dental Lab, at {address}.', 'gps-courses')],
-                ['q' => __('What is the Georgia Prosthodontics Study Club?', 'gps-courses'), 'a' => __('The GPS Monthly Seminars: {sessions} sessions, one evening a month, with literature reviews, case presentations and treatment planning. Each session awards {per} PACE CE credits.', 'gps-courses')],
+                ['q' => __('What is the Georgia Prosthodontics Study Club?', 'gps-courses'), 'a' => __('The GPS Monthly Seminars: {sessions} sessions, one evening a month, with literature reviews, case presentations and treatment planning. Each session awards {per} PACE CE credits.', 'gps-courses'), 'seminars' => true],
             ],
             'contact' => [
                 ['q' => __('What is the fastest way to reach GPS?', 'gps-courses'), 'a' => __('For course questions, ask GIA (bottom right) at any time. For anything else, use this form or email {email}.', 'gps-courses')],
                 ['q' => __('How do I get a copy of my CE certificate?', 'gps-courses'), 'a' => __("Download it from My Account › CE Credits, or write to us and we'll send it.", 'gps-courses')],
-                ['q' => __("Can I get a refund if I can't attend?", 'gps-courses'), 'a' => __('It depends on how far ahead you cancel; each course page shows its refund policy. Monthly Seminars tuition is not refundable or transferable.', 'gps-courses')],
+                ['q' => __("Can I get a refund if I can't attend?", 'gps-courses'), 'a' => __('It depends on how far ahead you cancel; each course page shows its refund policy. Monthly Seminars tuition is not refundable or transferable.', 'gps-courses'),
+                    'a_no_seminars' => __('It depends on how far ahead you cancel; each course page shows its refund policy.', 'gps-courses')],
             ],
         ];
+        // Monthly Seminars hidden from the public (Settings › Monthly Seminars): an entry
+        // flagged 'seminars' => true (only about the program) is dropped, and an entry with
+        // 'a_no_seminars' answers with that text instead. Both keys are removed either way.
+        $public = Seminars::is_public();
+        foreach ($sets as $key => $faqs) {
+            foreach ($faqs as $i => $f) {
+                if (!$public && !empty($f['seminars'])) {
+                    unset($sets[$key][$i]);
+                    continue;
+                }
+                if (!$public && isset($f['a_no_seminars'])) {
+                    $sets[$key][$i]['a'] = $f['a_no_seminars'];
+                }
+                unset($sets[$key][$i]['seminars'], $sets[$key][$i]['a_no_seminars']);
+            }
+            $sets[$key] = array_values($sets[$key]);
+        }
         $facts = self::facts();
         foreach ($sets as $key => $faqs) {
             foreach ($faqs as $i => $f) {
