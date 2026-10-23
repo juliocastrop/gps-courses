@@ -222,6 +222,22 @@ class Session_Tickets {
      * @return array Result with success status and message
      */
     public static function check_in($ticket_id, $checked_in_by = null) {
+        $ticket = self::get_ticket($ticket_id);
+        if (!$ticket) {
+            return [
+                'success' => false,
+                'message' => __('Ticket not found', 'gps-courses'),
+            ];
+        }
+
+        // One check-in per ticket code even when two scans arrive at once (re-read inside the lock)
+        return Attendance::with_lock('gps_st_ci_' . md5((string) $ticket->ticket_code), function () use ($ticket_id, $checked_in_by) {
+            return self::check_in_locked($ticket_id, $checked_in_by);
+        });
+    }
+
+    /** check_in() body; runs under the ticket code's lock. */
+    protected static function check_in_locked($ticket_id, $checked_in_by) {
         global $wpdb;
 
         $ticket = self::get_ticket($ticket_id);
@@ -232,17 +248,22 @@ class Session_Tickets {
             ];
         }
 
+        // Already used: say so (amber "Already checked in" on the scanner), before the status check
+        if ($ticket->checked_in_at) {
+            $user = $ticket->user_id ? get_userdata($ticket->user_id) : null;
+            return [
+                'success' => false,
+                'message' => __('Already checked in', 'gps-courses'),
+                'error' => 'duplicate',
+                'checked_in_at' => $ticket->checked_in_at,
+                'attendee_name' => $user ? $user->display_name : (string) $ticket->attendee_name,
+            ];
+        }
+
         if ($ticket->status !== 'valid') {
             return [
                 'success' => false,
                 'message' => sprintf(__('Ticket is %s', 'gps-courses'), $ticket->status),
-            ];
-        }
-
-        if ($ticket->checked_in_at) {
-            return [
-                'success' => false,
-                'message' => __('Already checked in', 'gps-courses'),
             ];
         }
 

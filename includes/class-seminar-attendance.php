@@ -29,8 +29,6 @@ class Seminar_Attendance {
      * @return array Result with success status and message
      */
     public static function check_in($qr_data, $session_id) {
-        global $wpdb;
-
         // Verify QR code
         if (!Seminar_Registrations::verify_qr_code($qr_data)) {
             return [
@@ -39,193 +37,172 @@ class Seminar_Attendance {
             ];
         }
 
-        $registration_id = $qr_data['registration_id'];
-        $registration = Seminar_Registrations::get_registration($registration_id);
-
-        if (!$registration) {
-            return [
-                'success' => false,
-                'message' => __('Registration not found', 'gps-courses'),
-            ];
-        }
-
-        // Check registration status
-        if ($registration->status !== 'active') {
-            return [
-                'success' => false,
-                'message' => __('Registration is not active', 'gps-courses'),
-            ];
-        }
-
-        // Check if already completed all sessions
-        if ($registration->sessions_remaining <= 0) {
-            return [
-                'success' => false,
-                'message' => __('All sessions completed', 'gps-courses'),
-            ];
-        }
-
-        // Check QR scan count (max 10)
-        if ($registration->qr_scan_count >= 10) {
-            return [
-                'success' => false,
-                'message' => __('Maximum sessions (10) already attended', 'gps-courses'),
-            ];
-        }
-
-        // Get session details
-        $session = self::get_session($session_id);
-        if (!$session) {
-            return [
-                'success' => false,
-                'message' => __('Session not found', 'gps-courses'),
-            ];
-        }
-
-        // Check if session belongs to the same seminar
-        if ($session->seminar_id != $registration->seminar_id) {
-            return [
-                'success' => false,
-                'message' => __('Session does not belong to your seminar', 'gps-courses'),
-            ];
-        }
-
-        // Check if already checked in to this session
-        $already_checked = self::get_attendance($registration_id, $session_id);
-        if ($already_checked) {
-            return [
-                'success' => false,
-                'message' => __('Already checked in to this session', 'gps-courses'),
-            ];
-        }
-
-        // Determine if this is a makeup session
-        $is_makeup = self::is_makeup_session($registration, $session);
-
-        // If makeup, check if already used
-        if ($is_makeup && $registration->makeup_used >= 1) {
-            return [
-                'success' => false,
-                'message' => __('Makeup session already used this year', 'gps-courses'),
-            ];
-        }
-
-        // Create attendance record
-        $attendance_id = self::create_attendance([
-            'registration_id' => $registration_id,
-            'session_id' => $session_id,
-            'user_id' => $registration->user_id,
-            'seminar_id' => $registration->seminar_id,
-            'attended' => 1,
-            'checked_in_at' => current_time('mysql'),
-            'checked_in_by' => get_current_user_id(),
-            'is_makeup' => $is_makeup ? 1 : 0,
-            'credits_awarded' => 2,
-        ]);
-
-        if (!$attendance_id) {
-            return [
-                'success' => false,
-                'message' => __('Failed to create attendance record', 'gps-courses'),
-            ];
-        }
-
-        // Update registration counts
-        Seminar_Registrations::update_session_counts($registration_id);
-
-        // Increment QR scan count
-        $wpdb->update(
-            $wpdb->prefix . 'gps_seminar_registrations',
-            ['qr_scan_count' => $registration->qr_scan_count + 1],
-            ['id' => $registration_id],
-            ['%d'],
-            ['%d']
-        );
-
-        // If makeup, mark as used
-        if ($is_makeup) {
-            Seminar_Registrations::use_makeup($registration_id);
-        }
-
-        // Award CE credits (2 per session)
-        self::award_ce_credits($registration->user_id, $registration->seminar_id, $session_id, 2);
-
-        // Get updated user info
-        $user = get_userdata($registration->user_id);
-
-        return [
-            'success' => true,
-            'message' => __('Check-in successful', 'gps-courses'),
-            'data' => [
-                'attendance_id' => $attendance_id,
-                'user_name' => $user ? $user->display_name : 'Guest',
-                'sessions_completed' => $registration->sessions_completed + 1,
-                'sessions_remaining' => max(0, $registration->sessions_remaining - 1),
-                'credits_awarded' => 2,
-                'is_makeup' => $is_makeup,
-            ],
-        ];
+        return self::check_in_registration((int) $qr_data['registration_id'], (int) $session_id, 'qr');
     }
 
     /**
-     * Manual check-in (admin only)
+     * Manual check-in (admin only). Same rules and the same code path as a
+     * QR scan; $is_makeup marks the session as the registration's makeup.
      */
     public static function manual_checkin($registration_id, $session_id, $is_makeup = false) {
-        $registration = Seminar_Registrations::get_registration($registration_id);
-
-        if (!$registration) {
-            return [
-                'success' => false,
-                'message' => __('Registration not found', 'gps-courses'),
-            ];
+        $result = self::check_in_registration((int) $registration_id, (int) $session_id, 'manual', (bool) $is_makeup);
+        if ($result['success']) {
+            // Response shape the manual check-in always had (+ the scan's data)
+            $result['message'] = __('Manual check-in successful', 'gps-courses');
+            $result['attendance_id'] = $result['data']['attendance_id'];
         }
+        return $result;
+    }
 
-        // Check if already checked in
-        $already_checked = self::get_attendance($registration_id, $session_id);
-        if ($already_checked) {
-            return [
-                'success' => false,
-                'message' => __('Already checked in to this session', 'gps-courses'),
+    /**
+     * The one check-in path for seminar registrations (QR scan and manual):
+     * checks, attendance row, counts, makeup and the 2 CE credits, all under
+     * a MySQL named lock per registration + session so two scans at the same
+     * moment cannot both insert (the duplicate check is repeated inside it).
+     *
+     * @param string $via 'qr' (counts toward qr_scan_count) or 'manual'
+     */
+    protected static function check_in_registration($registration_id, $session_id, $via, $force_makeup = false) {
+        $lock = 'gps_sem_ci_' . (int) $registration_id; // per registration: makeup and session counts are per registration
+        return Attendance::with_lock($lock, function () use ($registration_id, $session_id, $via, $force_makeup) {
+            global $wpdb;
+
+            $registration = Seminar_Registrations::get_registration($registration_id);
+
+            if (!$registration) {
+                return [
+                    'success' => false,
+                    'message' => __('Registration not found', 'gps-courses'),
+                ];
+            }
+
+            // Already checked in to this session (first, so a repeat scan shows "Already checked in")
+            $already_checked = self::get_attendance($registration_id, $session_id);
+            if ($already_checked) {
+                $user = get_userdata($registration->user_id);
+                return [
+                    'success' => false,
+                    'message' => __('Already checked in to this session', 'gps-courses'),
+                    'error' => 'duplicate',
+                    'checked_in_at' => $already_checked->checked_in_at,
+                    'attendee_name' => $user ? $user->display_name : '',
+                ];
+            }
+
+            // Check registration status
+            if ($registration->status !== 'active') {
+                return [
+                    'success' => false,
+                    'message' => __('Registration is not active', 'gps-courses'),
+                ];
+            }
+
+            // Check if already completed all sessions
+            if ($registration->sessions_remaining <= 0) {
+                return [
+                    'success' => false,
+                    'message' => __('All sessions completed', 'gps-courses'),
+                ];
+            }
+
+            // Check QR scan count (max 10)
+            if ('qr' === $via && $registration->qr_scan_count >= 10) {
+                return [
+                    'success' => false,
+                    'message' => __('Maximum sessions (10) already attended', 'gps-courses'),
+                ];
+            }
+
+            // Get session details
+            $session = self::get_session($session_id);
+            if (!$session) {
+                return [
+                    'success' => false,
+                    'message' => __('Session not found', 'gps-courses'),
+                ];
+            }
+
+            // Check if session belongs to the same seminar
+            if ($session->seminar_id != $registration->seminar_id) {
+                return [
+                    'success' => false,
+                    'message' => __('Session does not belong to your seminar', 'gps-courses'),
+                ];
+            }
+
+            // Determine if this is a makeup session
+            $is_makeup = $force_makeup || self::is_makeup_session($registration, $session);
+
+            // If makeup, check if already used
+            if ($is_makeup && $registration->makeup_used >= 1) {
+                return [
+                    'success' => false,
+                    'message' => __('Makeup session already used this year', 'gps-courses'),
+                ];
+            }
+
+            // Create attendance record
+            $row = [
+                'registration_id' => $registration_id,
+                'session_id' => $session_id,
+                'user_id' => $registration->user_id,
+                'seminar_id' => $registration->seminar_id,
+                'attended' => 1,
+                'checked_in_at' => current_time('mysql'),
+                'checked_in_by' => get_current_user_id(),
+                'is_makeup' => $is_makeup ? 1 : 0,
+                'credits_awarded' => 2,
             ];
-        }
+            if ('manual' === $via) {
+                $row['notes'] = 'Manual check-in';
+            }
+            $attendance_id = self::create_attendance($row);
 
-        // Create attendance record
-        $attendance_id = self::create_attendance([
-            'registration_id' => $registration_id,
-            'session_id' => $session_id,
-            'user_id' => $registration->user_id,
-            'seminar_id' => $registration->seminar_id,
-            'attended' => 1,
-            'checked_in_at' => current_time('mysql'),
-            'checked_in_by' => get_current_user_id(),
-            'is_makeup' => $is_makeup ? 1 : 0,
-            'credits_awarded' => 2,
-            'notes' => 'Manual check-in',
-        ]);
+            if (!$attendance_id) {
+                return [
+                    'success' => false,
+                    'message' => __('Failed to create attendance record', 'gps-courses'),
+                ];
+            }
 
-        if ($attendance_id) {
-            // Update counts
+            // Update registration counts
             Seminar_Registrations::update_session_counts($registration_id);
 
-            // Award credits
-            self::award_ce_credits($registration->user_id, $registration->seminar_id, $session_id, 2);
+            // Increment QR scan count
+            if ('qr' === $via) {
+                $wpdb->update(
+                    $wpdb->prefix . 'gps_seminar_registrations',
+                    ['qr_scan_count' => $registration->qr_scan_count + 1],
+                    ['id' => $registration_id],
+                    ['%d'],
+                    ['%d']
+                );
+            }
 
-            // Mark makeup if applicable
+            // If makeup, mark as used
             if ($is_makeup) {
                 Seminar_Registrations::use_makeup($registration_id);
             }
 
+            // Award CE credits (2 per session)
+            self::award_ce_credits($registration->user_id, $registration->seminar_id, $session_id, 2);
+
+            // Get updated user info
+            $user = get_userdata($registration->user_id);
+
             return [
                 'success' => true,
-                'message' => __('Manual check-in successful', 'gps-courses'),
-                'attendance_id' => $attendance_id,
+                'message' => __('Check-in successful', 'gps-courses'),
+                'data' => [
+                    'attendance_id' => $attendance_id,
+                    'user_name' => $user ? $user->display_name : 'Guest',
+                    'sessions_completed' => $registration->sessions_completed + 1,
+                    'sessions_remaining' => max(0, $registration->sessions_remaining - 1),
+                    'credits_awarded' => 2,
+                    'is_makeup' => $is_makeup,
+                ],
             ];
-        }
-
-        return [
-            'success' => false,
-            'message' => __('Failed to create attendance record', 'gps-courses'),
-        ];
+        });
     }
 
     /**
@@ -264,9 +241,10 @@ class Seminar_Attendance {
         global $wpdb;
 
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT sa.*, sr.user_id, sr.qr_code
+            "SELECT sa.*, sr.user_id, sr.qr_code, u.display_name
              FROM {$wpdb->prefix}gps_seminar_attendance sa
              INNER JOIN {$wpdb->prefix}gps_seminar_registrations sr ON sa.registration_id = sr.id
+             LEFT JOIN {$wpdb->users} u ON u.ID = sa.user_id
              WHERE sa.session_id = %d
              ORDER BY sa.checked_in_at DESC",
             $session_id
@@ -384,6 +362,87 @@ class Seminar_Attendance {
     }
 
     /**
+     * What the scanner read -> the array check_in() / Session_Tickets expect.
+     *
+     * - JSON with registration_id + hash (seminar QR): as is.
+     * - An individual session ticket (JSON type session_ticket, or a typed
+     *   "ST-..." code): ['type' => 'session_ticket', 'ticket_code' => ...].
+     * - A seminar registration code ("GPSS-...", typed or inside the QR
+     *   image JSON as ticket_code / ticket_id): the registration with that
+     *   qr_code, with the verification hash check_in() checks.
+     *
+     * @param array|string $scan
+     * @return array
+     */
+    public static function normalize_scan($scan) {
+        if (is_array($scan)) {
+            if (isset($scan['registration_id'], $scan['hash'])) {
+                return $scan;
+            }
+            if (isset($scan['type']) && 'session_ticket' === $scan['type']) {
+                return $scan;
+            }
+            $code = isset($scan['ticket_code']) ? (string) $scan['ticket_code'] : '';
+            $id   = isset($scan['ticket_id']) ? (int) $scan['ticket_id'] : 0;
+        } else {
+            $code = sanitize_text_field((string) $scan);
+            $id   = 0;
+        }
+        if ('' === $code) {
+            return is_array($scan) ? $scan : [];
+        }
+        if (0 === stripos($code, 'ST-')) {
+            return ['type' => 'session_ticket', 'ticket_code' => $code];
+        }
+
+        global $wpdb;
+        $registration = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}gps_seminar_registrations WHERE qr_code = %s",
+            $code
+        ));
+        if (!$registration || ($id && (int) $registration->id !== $id)) {
+            return is_array($scan) ? $scan : ['ticket_code' => $code];
+        }
+        // Same hash as Seminar_Registrations::generate_verification_hash()
+        return [
+            'registration_id' => (int) $registration->id,
+            'hash' => hash_hmac('sha256', $registration->id . $registration->user_id . $registration->seminar_id, wp_salt('auth')),
+        ];
+    }
+
+    /**
+     * Everything the session check-in screen shows: the same data the
+     * gps_get_session_attendance action returns.
+     */
+    public static function session_attendance_data($session_id) {
+        $stats = self::get_session_stats($session_id);
+        $attendance = self::get_session_attendance($session_id);
+        $unchecked = self::get_unchecked_registrants($session_id);
+
+        // Include individual session ticket holders
+        $individual_tickets = Session_Tickets::get_session_tickets($session_id);
+
+        // Merge individual ticket stats
+        $individual_checked_in = 0;
+        $individual_total = count($individual_tickets);
+        foreach ($individual_tickets as $t) {
+            if ($t->checked_in_at) $individual_checked_in++;
+        }
+
+        if ($stats) {
+            $stats['individual_total'] = $individual_total;
+            $stats['individual_checked_in'] = $individual_checked_in;
+        }
+
+        return [
+            'stats' => $stats,
+            'attendance' => $attendance,
+            'unchecked' => $unchecked,
+            'individual_tickets' => $individual_tickets,
+        ];
+    }
+
+    /**
      * AJAX: Scan QR code
      */
     public static function ajax_scan_qr() {
@@ -393,8 +452,12 @@ class Seminar_Attendance {
             wp_send_json_error(['message' => __('Permission denied', 'gps-courses')]);
         }
 
-        $qr_data = json_decode(stripslashes($_POST['qr_data']), true);
-        $session_id = (int) $_POST['session_id'];
+        // The check-in screen posts the scanned / typed text as qr_code; qr_data is the older name
+        $raw = isset($_POST['qr_data']) ? $_POST['qr_data'] : (isset($_POST['qr_code']) ? $_POST['qr_code'] : '');
+        $raw = trim(stripslashes((string) $raw));
+        $qr_data = json_decode($raw, true);
+        $qr_data = self::normalize_scan(is_array($qr_data) ? $qr_data : $raw);
+        $session_id = isset($_POST['session_id']) ? (int) $_POST['session_id'] : 0;
 
         // Handle individual session ticket QR codes
         $is_session_ticket = (isset($qr_data['type']) && $qr_data['type'] === 'session_ticket')
@@ -459,30 +522,6 @@ class Seminar_Attendance {
 
         $session_id = (int) $_POST['session_id'];
 
-        $stats = self::get_session_stats($session_id);
-        $attendance = self::get_session_attendance($session_id);
-        $unchecked = self::get_unchecked_registrants($session_id);
-
-        // Include individual session ticket holders
-        $individual_tickets = Session_Tickets::get_session_tickets($session_id);
-
-        // Merge individual ticket stats
-        $individual_checked_in = 0;
-        $individual_total = count($individual_tickets);
-        foreach ($individual_tickets as $t) {
-            if ($t->checked_in_at) $individual_checked_in++;
-        }
-
-        if ($stats) {
-            $stats['individual_total'] = $individual_total;
-            $stats['individual_checked_in'] = $individual_checked_in;
-        }
-
-        wp_send_json_success([
-            'stats' => $stats,
-            'attendance' => $attendance,
-            'unchecked' => $unchecked,
-            'individual_tickets' => $individual_tickets,
-        ]);
+        wp_send_json_success(self::session_attendance_data($session_id));
     }
 }

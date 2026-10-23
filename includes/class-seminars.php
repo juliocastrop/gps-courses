@@ -97,15 +97,52 @@ class Seminars {
             );
         }
 
-        // For attendance page, enqueue QR scanner library
+        // Session check-in: the check-in look, the camera library and its own script
         if ($hook === 'gps-courses_page_gps-seminar-attendance') {
+            Attendance::enqueue_checkin_styles();
+            Attendance::enqueue_checkin_kit();
+            $ci_js = GPSC_PATH . 'assets/js/admin-seminar-checkin.js';
             wp_enqueue_script(
-                'html5-qrcode',
-                'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
-                [],
-                '2.3.8',
+                'gps-seminar-checkin',
+                GPSC_URL . 'assets/js/admin-seminar-checkin.js',
+                ['jquery', 'html5-qrcode', 'gps-checkin-kit'],
+                file_exists($ci_js) ? (string) filemtime($ci_js) : GPSC_VERSION,
                 true
             );
+            wp_localize_script('gps-seminar-checkin', 'gpsSeminarCheckin', [
+                'ajax_url' => admin_url('admin-ajax.php'),
+                'nonce' => wp_create_nonce('gps_seminars_nonce'),
+                'i18n' => [
+                    'start_camera' => __('Start camera', 'gps-courses'),
+                    'processing' => __('Processing...', 'gps-courses'),
+                    'enter_code' => __('Please enter a QR code', 'gps-courses'),
+                    'no_session' => __('No session selected', 'gps-courses'),
+                    'failed' => __('Check-in failed', 'gps-courses'),
+                    'connection' => __('Connection error. Please try again.', 'gps-courses'),
+                    'problem' => __('Not checked in', 'gps-courses'),
+                    'checked_in_name' => __('Checked in: %s', 'gps-courses'),
+                    'welcome' => __('Welcome, %s', 'gps-courses'),
+                    'checked_in_at' => __('checked in at %s', 'gps-courses'),
+                    'already' => __('Already checked in', 'gps-courses'),
+                    'already_sub' => __('Already checked in to this session', 'gps-courses'),
+                    'at_time' => __('at %s', 'gps-courses'),
+                    'session_n' => __('Session %1$d of %2$d', 'gps-courses'),
+                    'credits' => __('%s CE', 'gps-courses'),
+                    'makeup' => __('Makeup', 'gps-courses'),
+                    'package' => __('Seminar', 'gps-courses'),
+                    'individual' => __('Session ticket', 'gps-courses'),
+                    'manual' => __('Found by name', 'gps-courses'),
+                    'scan' => __('Scanned', 'gps-courses'),
+                    'check_in' => __('Check in', 'gps-courses'),
+                    'confirm' => __('Check in %s?', 'gps-courses'),
+                    'progress' => __('%d / 10 sessions', 'gps-courses'),
+                    'nobody' => __('Everyone is checked in.', 'gps-courses'),
+                    'no_match' => __('Nobody matches.', 'gps-courses'),
+                    'no_checkins' => __('No check-ins yet.', 'gps-courses'),
+                    'guest' => __('Guest', 'gps-courses'),
+                    'n_waiting' => __('%d not checked in', 'gps-courses'),
+                ],
+            ]);
         }
 
         // Check if JS file exists before enqueuing
@@ -794,7 +831,7 @@ class Seminars {
     }
 
     /**
-     * Render attendance page
+     * Render attendance page (Seminar sessions check-in)
      */
     public static function render_attendance_page() {
         global $wpdb;
@@ -812,534 +849,202 @@ class Seminars {
         $selected_seminar = isset($_GET['seminar_id']) ? (int) $_GET['seminar_id'] : 0;
         $selected_session = isset($_GET['session_id']) ? (int) $_GET['session_id'] : 0;
 
-        // Get sessions for selected seminar
-        $sessions = [];
-        if ($selected_seminar) {
-            $sessions = $wpdb->get_results($wpdb->prepare(
+        // Sessions of every seminar, for the one session picker
+        $by_seminar = [];
+        $seminar_ids = array_map(function ($p) { return (int) $p->ID; }, $seminars);
+        if ($seminar_ids) {
+            $rows = $wpdb->get_results(
                 "SELECT * FROM {$wpdb->prefix}gps_seminar_sessions
-                 WHERE seminar_id = %d
-                 ORDER BY session_date ASC",
-                $selected_seminar
-            ));
+                 WHERE seminar_id IN (" . implode(',', $seminar_ids) . ")
+                 ORDER BY session_date ASC, session_time_start ASC"
+            );
+            foreach ((array) $rows as $row) {
+                $by_seminar[(int) $row->seminar_id][] = $row;
+            }
         }
 
-        // Get attendance data if session is selected
-        $attendance_list = [];
-        $unchecked_list = [];
-        $stats = null;
-        if ($selected_session) {
-            $stats = \GPSC\Seminar_Attendance::get_session_stats($selected_session);
-            $attendance_list = \GPSC\Seminar_Attendance::get_session_attendance($selected_session);
-            $unchecked_list = \GPSC\Seminar_Attendance::get_unchecked_registrants($selected_session);
+        $today = current_time('Y-m-d');
+        $session_row = null;
+        foreach ($by_seminar as $list) {
+            foreach ($list as $row) {
+                if ($selected_session && (int) $row->id === $selected_session) {
+                    $session_row = $row;
+                }
+            }
         }
+        if ($selected_session && !$session_row) {
+            $selected_session = 0;
+        }
+        // Nothing picked: a session held today is the one being checked in
+        if (!$selected_session && !$selected_seminar) {
+            foreach ($by_seminar as $list) {
+                foreach ($list as $row) {
+                    if (substr((string) $row->session_date, 0, 10) === $today) {
+                        $session_row = $row;
+                        $selected_session = (int) $row->id;
+                        break 2;
+                    }
+                }
+            }
+        }
+        if ($session_row) {
+            $selected_seminar = (int) $session_row->seminar_id;
+        }
+
+        $data = $selected_session ? Seminar_Attendance::session_attendance_data($selected_session) : null;
+        $stats = $data ? $data['stats'] : null;
+        $titles = [];
+        foreach ($seminars as $seminar) {
+            $titles[(int) $seminar->ID] = $seminar->post_title;
+        }
+        $session_label = function ($row) use ($today) {
+            /* translators: 1: session number, 2: date */
+            $label = sprintf(__('Session %1$d · %2$s', 'gps-courses'), (int) $row->session_number, date_i18n('M j, Y', strtotime($row->session_date)));
+            if (!empty($row->topic)) {
+                $label .= ' · ' . $row->topic;
+            }
+            if (substr((string) $row->session_date, 0, 10) === $today) {
+                $label .= ' ' . __('(today)', 'gps-courses');
+            }
+            return $label;
+        };
         ?>
-        <div class="wrap">
-            <h1><?php _e('Seminar Sessions', 'gps-courses'); ?></h1>
-
-            <!-- Filters -->
-            <div class="tablenav top">
-                <div class="alignleft actions">
-                    <form method="get" action="" id="attendance-filter-form">
+        <div class="wrap gps-ci-wrap">
+            <div id="gps-settings" class="gps-ci gps-seminar-checkin" data-session="<?php echo (int) $selected_session; ?>">
+                <header class="gps-ci-header">
+                    <div class="gps-ci-header__text">
+                        <p class="gps-set-eyebrow gps-ci-eyebrow"><?php esc_html_e('Session check-in', 'gps-courses'); ?></p>
+                        <h1 class="gps-set-h1"><?php esc_html_e('Seminar sessions', 'gps-courses'); ?></h1>
+                        <?php if ($session_row) : ?>
+                            <p class="gps-ci-coursename"><?php
+                                /* translators: 1: seminar, 2: session number */
+                                echo esc_html(sprintf(__('%1$s · Session %2$d', 'gps-courses'), isset($titles[$selected_seminar]) ? $titles[$selected_seminar] : '', (int) $session_row->session_number));
+                            ?></p>
+                        <?php endif; ?>
+                        <p class="gps-ci-lead"><?php esc_html_e('Scan the seminar QR or session ticket, type the code, or find the person by name.', 'gps-courses'); ?></p>
+                    </div>
+                    <?php if ($stats) : ?>
+                        <div class="gps-ci-counter">
+                            <span class="gps-ci-counter__n"><span data-ci="checked">0</span><span class="gps-ci-counter__of"> / <span data-ci="total">0</span></span></span>
+                            <span class="gps-ci-counter__label"><?php esc_html_e('checked in', 'gps-courses'); ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" id="attendance-filter-form" class="gps-ci-pickform">
                         <input type="hidden" name="page" value="gps-seminar-attendance">
-
-                        <label for="seminar-filter"><?php _e('Seminar:', 'gps-courses'); ?></label>
-                        <select name="seminar_id" id="seminar-filter">
-                            <option value=""><?php _e('Select seminar...', 'gps-courses'); ?></option>
-                            <?php foreach ($seminars as $seminar): ?>
-                                <option value="<?php echo $seminar->ID; ?>" <?php selected($selected_seminar, $seminar->ID); ?>>
-                                    <?php echo esc_html($seminar->post_title); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-
-                        <label for="session-filter"><?php _e('Session:', 'gps-courses'); ?></label>
-                        <select name="session_id" id="session-filter" <?php echo !$selected_seminar ? 'disabled' : ''; ?>>
-                            <option value=""><?php _e('Select session...', 'gps-courses'); ?></option>
-                            <?php foreach ($sessions as $session): ?>
-                                <option value="<?php echo $session->id; ?>" <?php selected($selected_session, $session->id); ?>>
-                                    Session <?php echo $session->session_number; ?> -
-                                    <?php echo date('M j, Y', strtotime($session->session_date)); ?> -
-                                    <?php echo esc_html($session->topic); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-
-                        <button type="submit" class="button"><?php _e('Filter', 'gps-courses'); ?></button>
+                        <input type="hidden" name="seminar_id" id="seminar-filter" value="<?php echo (int) $selected_seminar; ?>">
+                        <div class="gps-set-field gps-ci-picker">
+                            <label for="session-filter"><?php esc_html_e('Session', 'gps-courses'); ?></label>
+                            <select name="session_id" id="session-filter" data-ci-autosubmit>
+                                <option value=""><?php esc_html_e('— Select session —', 'gps-courses'); ?></option>
+                                <?php foreach ($seminars as $seminar) :
+                                    $list = isset($by_seminar[(int) $seminar->ID]) ? $by_seminar[(int) $seminar->ID] : [];
+                                    if (!$list) {
+                                        continue;
+                                    } ?>
+                                    <optgroup label="<?php echo esc_attr($seminar->post_title); ?>">
+                                        <?php foreach ($list as $row) : ?>
+                                            <option value="<?php echo (int) $row->id; ?>" data-seminar="<?php echo (int) $seminar->ID; ?>"<?php selected($selected_session, (int) $row->id); ?>><?php echo esc_html($session_label($row)); ?></option>
+                                        <?php endforeach; ?>
+                                    </optgroup>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-ci-btn gps-ci-nojs"><?php esc_html_e('Show', 'gps-courses'); ?></button>
                     </form>
-                </div>
+                </header>
+                <hr class="wp-header-end">
+
+                <?php if ($selected_session && $stats) : ?>
+                    <section class="gps-ci-kpis" aria-label="<?php esc_attr_e('Progress', 'gps-courses'); ?>">
+                        <div class="gps-ci-kpi">
+                            <span class="gps-ci-kpi__label"><?php esc_html_e('Checked in', 'gps-courses'); ?></span>
+                            <span class="gps-ci-kpi__value is-good"><span data-ci="checked">0</span> <span class="gps-ci-kpi__of"><?php
+                                /* translators: "of 24" after the checked-in count */
+                                printf(esc_html__('of %s', 'gps-courses'), '<span data-ci="total">0</span>');
+                            ?></span></span>
+                            <span class="gps-ci-bar" aria-hidden="true"><span class="gps-ci-bar__fill" data-ci="bar"></span></span>
+                        </div>
+                        <div class="gps-ci-kpi">
+                            <span class="gps-ci-kpi__label"><?php esc_html_e('Still to arrive', 'gps-courses'); ?></span>
+                            <span class="gps-ci-kpi__value" data-ci="remaining">0</span>
+                            <button type="button" class="gps-ci-kpi__link" data-ci="seewho" aria-controls="gps-ci-panel-name"><?php esc_html_e('See who', 'gps-courses'); ?></button>
+                        </div>
+                        <div class="gps-ci-kpi">
+                            <span class="gps-ci-kpi__label"><?php esc_html_e('Last check-in', 'gps-courses'); ?></span>
+                            <span class="gps-ci-kpi__value" data-ci="last">—</span>
+                            <span class="gps-ci-kpi__sub"><?php esc_html_e('updates live while you scan', 'gps-courses'); ?></span>
+                        </div>
+                    </section>
+
+                    <div class="gps-ci-layout">
+                        <section class="gps-set-card gps-ci-main" aria-labelledby="gps-ci-h">
+                            <h2 id="gps-ci-h" class="screen-reader-text"><?php esc_html_e('Check someone in', 'gps-courses'); ?></h2>
+
+                            <div class="gps-ci-tabs" role="tablist" aria-label="<?php esc_attr_e('Method', 'gps-courses'); ?>">
+                                <button type="button" role="tab" id="gps-ci-tab-qr" class="is-active" data-mode="qr" aria-selected="true" aria-controls="gps-ci-panel-qr"><?php esc_html_e('Scan QR', 'gps-courses'); ?></button>
+                                <button type="button" role="tab" id="gps-ci-tab-code" data-mode="code" aria-selected="false" aria-controls="gps-ci-panel-code" tabindex="-1"><span class="gps-ci-long"><?php esc_html_e('Type code', 'gps-courses'); ?></span><span class="gps-ci-short" aria-hidden="true"><?php esc_html_e('Code', 'gps-courses'); ?></span></button>
+                                <button type="button" role="tab" id="gps-ci-tab-name" data-mode="name" aria-selected="false" aria-controls="gps-ci-panel-name" tabindex="-1"><span class="gps-ci-long"><?php esc_html_e('Find by name', 'gps-courses'); ?></span><span class="gps-ci-short" aria-hidden="true"><?php esc_html_e('Name', 'gps-courses'); ?></span></button>
+                            </div>
+
+                            <div class="gps-ci-panel" role="tabpanel" id="gps-ci-panel-qr" aria-labelledby="gps-ci-tab-qr">
+                                <div class="gps-ci-camera" data-ci="camera" data-state="off">
+                                    <div id="gps-ci-semreader" class="gps-ci-camera__video"></div>
+                                    <span class="gps-ci-camera__frame" aria-hidden="true"></span>
+                                    <span class="gps-ci-camera__off"><?php esc_html_e('Camera is off', 'gps-courses'); ?></span>
+                                    <span class="gps-ci-camera__hint"><?php esc_html_e('Hold the QR inside the frame', 'gps-courses'); ?></span>
+                                </div>
+                                <div class="gps-ci-controls">
+                                    <button type="button" id="gps-ci-cam-start" class="gps-set-btn gps-set-btn--primary gps-ci-btn"><?php esc_html_e('Start camera', 'gps-courses'); ?></button>
+                                    <button type="button" id="gps-ci-cam-stop" class="gps-set-btn gps-set-btn--secondary gps-ci-btn" hidden><?php esc_html_e('Stop camera', 'gps-courses'); ?></button>
+                                    <button type="button" id="gps-ci-cam-switch" class="gps-set-btn gps-set-btn--secondary gps-ci-btn" hidden><?php esc_html_e('Switch camera', 'gps-courses'); ?></button>
+                                    <label class="gps-ci-sound"><input type="checkbox" id="gps-ci-sound" checked> <?php esc_html_e('Sound on scan', 'gps-courses'); ?></label>
+                                </div>
+                                <p class="gps-ci-camstatus" id="gps-ci-camstatus" role="status" aria-live="polite"></p>
+                            </div>
+
+                            <div class="gps-ci-panel" role="tabpanel" id="gps-ci-panel-code" aria-labelledby="gps-ci-tab-code" hidden>
+                                <form class="gps-ci-form" id="gps-ci-semcode-form" novalidate>
+                                    <div class="gps-set-field">
+                                        <label for="gps-ci-semcode"><?php esc_html_e('Seminar or session ticket code', 'gps-courses'); ?></label>
+                                        <div class="gps-ci-row">
+                                            <input type="text" id="gps-ci-semcode" class="gps-ci-input gps-ci-mono" placeholder="<?php esc_attr_e('GPSS-… or ST-…', 'gps-courses'); ?>" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="gps-ci-semcode-help">
+                                            <button type="submit" id="gps-ci-semcode-btn" class="gps-set-btn gps-set-btn--primary gps-ci-btn"><?php esc_html_e('Check in', 'gps-courses'); ?></button>
+                                        </div>
+                                        <p class="gps-set-help" id="gps-ci-semcode-help"><?php esc_html_e('A USB or Bluetooth scanner can type the QR here too.', 'gps-courses'); ?></p>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div class="gps-ci-panel" role="tabpanel" id="gps-ci-panel-name" aria-labelledby="gps-ci-tab-name" hidden>
+                                <div class="gps-set-field">
+                                    <label for="gps-ci-semfind"><?php esc_html_e('Not checked in yet', 'gps-courses'); ?></label>
+                                    <input type="search" id="gps-ci-semfind" class="gps-ci-input" placeholder="<?php esc_attr_e('Filter by name, email or code', 'gps-courses'); ?>" autocomplete="off">
+                                </div>
+                                <div id="gps-ci-pending" class="gps-ci-results" aria-live="polite"></div>
+                            </div>
+
+                            <div id="gps-ci-semresult" class="gps-ci-result-slot" aria-live="polite" aria-atomic="true"></div>
+                        </section>
+
+                        <aside class="gps-set-card gps-ci-recent" aria-labelledby="gps-ci-recent-h">
+                            <h2 id="gps-ci-recent-h" class="gps-ci-h2"><?php esc_html_e('Latest check-ins', 'gps-courses'); ?></h2>
+                            <ol id="gps-ci-semrecent" class="gps-ci-list"></ol>
+                        </aside>
+                    </div>
+
+                    <script type="application/json" id="gps-ci-semdata"><?php echo wp_json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?></script>
+
+                <?php else : ?>
+                    <section class="gps-set-card gps-ci-empty">
+                        <strong><?php esc_html_e('Pick a session to start', 'gps-courses'); ?></strong>
+                        <span><?php
+                            echo $by_seminar
+                                ? esc_html__('Choose the seminar session you are checking people in for. A session held today is picked for you.', 'gps-courses')
+                                : esc_html__('No seminar sessions yet. Add sessions to a seminar first.', 'gps-courses');
+                        ?></span>
+                    </section>
+                <?php endif; ?>
             </div>
-
-            <?php if ($selected_session && $stats): ?>
-
-                <!-- Session Stats -->
-                <div class="gps-session-stats">
-                    <div class="stat-box">
-                        <div class="stat-label"><?php _e('Total Registrants', 'gps-courses'); ?></div>
-                        <div class="stat-value"><?php echo $stats['total_registrants']; ?></div>
-                    </div>
-                    <div class="stat-box stat-checked">
-                        <div class="stat-label"><?php _e('Checked In', 'gps-courses'); ?></div>
-                        <div class="stat-value"><?php echo $stats['checked_in']; ?></div>
-                    </div>
-                    <div class="stat-box stat-unchecked">
-                        <div class="stat-label"><?php _e('Not Checked In', 'gps-courses'); ?></div>
-                        <div class="stat-value"><?php echo $stats['not_checked_in']; ?></div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-label"><?php _e('Attendance Rate', 'gps-courses'); ?></div>
-                        <div class="stat-value"><?php echo $stats['attendance_rate']; ?>%</div>
-                    </div>
-                </div>
-
-                <!-- QR Code Scanner -->
-                <div class="gps-qr-scanner-box">
-                    <h2>📱 <?php _e('Session Attendance & Check-in', 'gps-courses'); ?></h2>
-                    <p style="color: #666; margin-bottom: 20px;">
-                        <?php _e('Use manual entry or camera scanner to check in participants for this session.', 'gps-courses'); ?>
-                    </p>
-
-                    <!-- Scanner Tabs -->
-                    <div class="scanner-tabs">
-                        <button type="button" class="scanner-tab active" data-tab="manual">
-                            ⌨️ <?php _e('Manual Entry', 'gps-courses'); ?>
-                        </button>
-                        <button type="button" class="scanner-tab" data-tab="camera">
-                            📷 <?php _e('Camera Scanner', 'gps-courses'); ?>
-                        </button>
-                    </div>
-
-                    <!-- Manual Entry Tab -->
-                    <div class="scanner-tab-content active" id="manual-tab">
-                        <div class="scanner-input-group">
-                            <input type="text"
-                                   id="qr-code-input"
-                                   placeholder="<?php _e('Scan QR code or type code manually...', 'gps-courses'); ?>"
-                                   class="regular-text"
-                                   autofocus>
-                            <button type="button" id="check-in-btn" class="button button-primary">
-                                <?php _e('Check In', 'gps-courses'); ?>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Camera Scanner Tab -->
-                    <div class="scanner-tab-content" id="camera-tab">
-                        <p style="color: #666; margin-bottom: 15px; font-size: 14px;">
-                            <?php _e('Click the button below to activate your camera and scan QR codes.', 'gps-courses'); ?>
-                        </p>
-                        <div class="camera-scanner-controls">
-                            <button type="button" id="start-camera-btn" class="button button-primary">
-                                📷 <?php _e('Start Camera Scanner', 'gps-courses'); ?>
-                            </button>
-                            <button type="button" id="stop-camera-btn" class="button" style="display: none;">
-                                ⏸️ <?php _e('Stop Camera', 'gps-courses'); ?>
-                            </button>
-                        </div>
-                        <div id="camera-reader" style="display: none;"></div>
-                        <div id="camera-status" class="scanner-status"></div>
-                    </div>
-
-                    <!-- Check-in Result -->
-                    <div id="check-in-result"></div>
-
-                    <!-- Hidden field to store session ID for JavaScript -->
-                    <input type="hidden" id="current-session-id" value="<?php echo esc_attr($selected_session); ?>">
-                </div>
-
-                <style>
-                    .scanner-tabs {
-                        display: flex;
-                        gap: 10px;
-                        margin-bottom: 20px;
-                        border-bottom: 2px solid #e0e0e0;
-                    }
-
-                    .scanner-tab {
-                        padding: 10px 20px;
-                        background: none;
-                        border: none;
-                        border-bottom: 3px solid transparent;
-                        cursor: pointer;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: #666;
-                        transition: all 0.3s ease;
-                        margin-bottom: -2px;
-                    }
-
-                    .scanner-tab:hover {
-                        color: #2271b1;
-                    }
-
-                    .scanner-tab.active {
-                        color: #2271b1;
-                        border-bottom-color: #2271b1;
-                    }
-
-                    .scanner-tab-content {
-                        display: none;
-                        padding: 20px 0;
-                    }
-
-                    .scanner-tab-content.active {
-                        display: block;
-                    }
-
-                    .camera-scanner-controls {
-                        margin-bottom: 20px;
-                    }
-
-                    #camera-reader {
-                        width: 100%;
-                        max-width: 600px;
-                        margin: 20px auto;
-                        border: 2px solid #e0e0e0;
-                        border-radius: 8px;
-                        overflow: hidden;
-                    }
-
-                    .scanner-status {
-                        margin-top: 15px;
-                        padding: 0;
-                        border-radius: 4px;
-                        font-weight: 600;
-                        display: none;
-                        text-align: center;
-                        font-size: 14px;
-                    }
-
-                    .scanner-status:not(:empty) {
-                        display: block;
-                        padding: 12px;
-                    }
-
-                    .scanner-status.info {
-                        background: #e5f5fa;
-                        color: #00527c;
-                        border: 1px solid #bee5eb;
-                        display: block;
-                    }
-
-                    .scanner-status.error {
-                        background: #f8d7da;
-                        color: #721c24;
-                        border: 1px solid #f5c6cb;
-                        display: block;
-                    }
-
-                    .scanner-status.success {
-                        background: #d4edda;
-                        color: #155724;
-                        border: 1px solid #c3e6cb;
-                        display: block;
-                    }
-
-                    .camera-scanner-controls .button {
-                        min-width: 180px;
-                        height: 40px;
-                        font-size: 14px;
-                        font-weight: 600;
-                    }
-
-                    .camera-scanner-controls .button-primary {
-                        background: #2271b1;
-                        border-color: #2271b1;
-                    }
-
-                    .camera-scanner-controls .button-primary:hover {
-                        background: #135e96;
-                        border-color: #135e96;
-                    }
-
-                    .camera-scanner-controls .button-primary:disabled {
-                        background: #7e8993 !important;
-                        border-color: #7e8993 !important;
-                        color: #fff !important;
-                        cursor: not-allowed;
-                    }
-                </style>
-
-                <!-- Checked In List -->
-                <?php if (!empty($attendance_list)): ?>
-                    <h2><?php _e('Checked In Participants', 'gps-courses'); ?></h2>
-                    <table class="wp-list-table widefat fixed striped">
-                        <thead>
-                            <tr>
-                                <th><?php _e('Time', 'gps-courses'); ?></th>
-                                <th><?php _e('Participant', 'gps-courses'); ?></th>
-                                <th><?php _e('QR Code', 'gps-courses'); ?></th>
-                                <th><?php _e('Credits', 'gps-courses'); ?></th>
-                                <th><?php _e('Makeup', 'gps-courses'); ?></th>
-                                <th><?php _e('Notes', 'gps-courses'); ?></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($attendance_list as $att):
-                                $user = get_userdata($att->user_id);
-                            ?>
-                            <tr>
-                                <td><?php echo date('g:i A', strtotime($att->checked_in_at)); ?></td>
-                                <td><?php echo esc_html($user ? $user->display_name : 'Guest'); ?></td>
-                                <td><code style="font-size: 10px;"><?php echo esc_html($att->qr_code); ?></code></td>
-                                <td><strong><?php echo $att->credits_awarded; ?> CE</strong></td>
-                                <td><?php echo $att->is_makeup ? '<span class="makeup-badge">Makeup</span>' : '—'; ?></td>
-                                <td><?php echo esc_html($att->notes); ?></td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                <?php endif; ?>
-
-                <!-- Not Checked In List -->
-                <?php if (!empty($unchecked_list)): ?>
-                    <h2><?php _e('Not Yet Checked In', 'gps-courses'); ?></h2>
-                    <table class="wp-list-table widefat fixed striped">
-                        <thead>
-                            <tr>
-                                <th><?php _e('Participant', 'gps-courses'); ?></th>
-                                <th><?php _e('Email', 'gps-courses'); ?></th>
-                                <th><?php _e('QR Code', 'gps-courses'); ?></th>
-                                <th><?php _e('Progress', 'gps-courses'); ?></th>
-                                <th><?php _e('Actions', 'gps-courses'); ?></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($unchecked_list as $reg): ?>
-                            <tr>
-                                <td><?php echo esc_html($reg->display_name); ?></td>
-                                <td><?php echo esc_html($reg->user_email); ?></td>
-                                <td><code style="font-size: 10px;"><?php echo esc_html($reg->qr_code); ?></code></td>
-                                <td><?php echo $reg->sessions_completed; ?> / 10</td>
-                                <td>
-                                    <button type="button"
-                                            class="button button-small manual-checkin-btn"
-                                            data-registration-id="<?php echo $reg->id; ?>"
-                                            data-name="<?php echo esc_attr($reg->display_name); ?>">
-                                        <?php _e('Manual Check-in', 'gps-courses'); ?>
-                                    </button>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                <?php endif; ?>
-
-            <?php elseif ($selected_seminar): ?>
-                <div class="notice notice-info">
-                    <p><?php _e('Please select a session to view attendance.', 'gps-courses'); ?></p>
-                </div>
-            <?php else: ?>
-                <div class="notice notice-info">
-                    <p><?php _e('Please select a seminar to begin.', 'gps-courses'); ?></p>
-                </div>
-            <?php endif; ?>
-
-            <style>
-                .gps-session-stats {
-                    display: grid;
-                    grid-template-columns: repeat(4, 1fr);
-                    gap: 15px;
-                    margin: 20px 0 30px 0;
-                }
-                .stat-box {
-                    background: #fff;
-                    border: 1px solid #c3c4c7;
-                    border-radius: 4px;
-                    padding: 20px;
-                    text-align: center;
-                }
-                .stat-box.stat-checked {
-                    border-left: 4px solid #46b450;
-                }
-                .stat-box.stat-unchecked {
-                    border-left: 4px solid #dc3232;
-                }
-                .stat-label {
-                    font-size: 13px;
-                    color: #646970;
-                    margin-bottom: 8px;
-                }
-                .stat-value {
-                    font-size: 32px;
-                    font-weight: 600;
-                    color: #1d2327;
-                }
-                .gps-qr-scanner-box {
-                    background: #f0f0f1;
-                    border: 1px solid #c3c4c7;
-                    border-radius: 4px;
-                    padding: 20px;
-                    margin: 20px 0 30px 0;
-                }
-                .gps-qr-scanner-box h2 {
-                    margin-top: 0;
-                }
-                .scanner-input-group {
-                    display: flex;
-                    gap: 10px;
-                    margin-bottom: 15px;
-                }
-                .scanner-input-group input {
-                    flex: 1;
-                    font-size: 16px;
-                    padding: 10px 14px;
-                    border: 2px solid #ddd;
-                    border-radius: 4px;
-                    transition: border-color 0.3s ease;
-                }
-                .scanner-input-group input:focus {
-                    border-color: #2271b1;
-                    outline: none;
-                    box-shadow: 0 0 0 1px #2271b1;
-                }
-                .scanner-input-group .button {
-                    min-width: 120px;
-                    height: 42px;
-                    font-weight: 600;
-                }
-                #check-in-result {
-                    padding: 15px;
-                    border-radius: 6px;
-                    display: none;
-                    margin-top: 20px;
-                    font-weight: 600;
-                    font-size: 15px;
-                    text-align: center;
-                    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-                }
-                #check-in-result.success {
-                    background: #d4edda;
-                    border: 2px solid #46b450;
-                    color: #155724;
-                    display: block;
-                }
-                #check-in-result.error {
-                    background: #f8d7da;
-                    border: 2px solid #dc3232;
-                    color: #721c24;
-                    display: block;
-                }
-                .makeup-badge {
-                    background: #fcf3cd;
-                    color: #886300;
-                    padding: 2px 8px;
-                    border-radius: 3px;
-                    font-size: 11px;
-                    font-weight: 600;
-                }
-                .tablenav select {
-                    margin: 0 5px;
-                }
-            </style>
-
-            <script>
-            jQuery(document).ready(function($) {
-                var sessionId = <?php echo $selected_session ?: 0; ?>;
-
-                // Auto-submit form when seminar changes
-                $('#seminar-filter').on('change', function() {
-                    $('#session-filter').prop('disabled', !$(this).val());
-                    if ($(this).val()) {
-                        $('#attendance-filter-form').submit();
-                    }
-                });
-
-                // QR Code check-in
-                $('#check-in-btn, #qr-code-input').on('click keypress', function(e) {
-                    if (e.type === 'click' || e.which === 13) {
-                        e.preventDefault();
-                        var qrCode = $('#qr-code-input').val().trim();
-
-                        if (!qrCode) {
-                            showResult('error', '<?php _e('Please enter a QR code', 'gps-courses'); ?>');
-                            return;
-                        }
-
-                        if (!sessionId) {
-                            showResult('error', '<?php _e('No session selected', 'gps-courses'); ?>');
-                            return;
-                        }
-
-                        performCheckIn(qrCode);
-                    }
-                });
-
-                function performCheckIn(qrCode) {
-                    $('#check-in-btn').prop('disabled', true).text('<?php _e('Processing...', 'gps-courses'); ?>');
-
-                    $.ajax({
-                        url: ajaxurl,
-                        method: 'POST',
-                        data: {
-                            action: 'gps_scan_seminar_qr',
-                            nonce: '<?php echo wp_create_nonce('gps_seminars_nonce'); ?>',
-                            qr_code: qrCode,
-                            session_id: sessionId
-                        },
-                        success: function(response) {
-                            if (response.success) {
-                                showResult('success', response.data.message + ' - ' + response.data.data.user_name);
-                                $('#qr-code-input').val('');
-                                setTimeout(function() {
-                                    location.reload();
-                                }, 2000);
-                            } else {
-                                showResult('error', response.data.message || '<?php _e('Check-in failed', 'gps-courses'); ?>');
-                            }
-                        },
-                        error: function() {
-                            showResult('error', '<?php _e('Connection error', 'gps-courses'); ?>');
-                        },
-                        complete: function() {
-                            $('#check-in-btn').prop('disabled', false).text('<?php _e('Check In', 'gps-courses'); ?>');
-                        }
-                    });
-                }
-
-                // Manual check-in
-                $('.manual-checkin-btn').on('click', function() {
-                    var regId = $(this).data('registration-id');
-                    var name = $(this).data('name');
-
-                    if (!confirm('<?php _e('Check in', 'gps-courses'); ?> ' + name + '?')) {
-                        return;
-                    }
-
-                    $(this).prop('disabled', true).text('<?php _e('Processing...', 'gps-courses'); ?>');
-
-                    $.ajax({
-                        url: ajaxurl,
-                        method: 'POST',
-                        data: {
-                            action: 'gps_manual_seminar_checkin',
-                            nonce: '<?php echo wp_create_nonce('gps_seminars_nonce'); ?>',
-                            registration_id: regId,
-                            session_id: sessionId,
-                            is_makeup: false
-                        },
-                        success: function(response) {
-                            if (response.success) {
-                                alert('<?php _e('Check-in successful!', 'gps-courses'); ?>');
-                                location.reload();
-                            } else {
-                                alert(response.data.message || '<?php _e('Check-in failed', 'gps-courses'); ?>');
-                            }
-                        },
-                        error: function() {
-                            alert('<?php _e('Connection error', 'gps-courses'); ?>');
-                        }
-                    });
-                });
-
-                function showResult(type, message) {
-                    var $result = $('#check-in-result');
-                    $result.removeClass('success error').addClass(type).html(message).show();
-                    setTimeout(function() {
-                        $result.fadeOut();
-                    }, 5000);
-                }
-            });
-            </script>
         </div>
         <?php
     }
