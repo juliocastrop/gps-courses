@@ -183,7 +183,8 @@ class Reviews_Admin {
     protected static function notice() {
         $msg = isset($_GET['gps_rv_msg']) ? sanitize_key(wp_unslash($_GET['gps_rv_msg'])) : '';
         $map = [
-            'approved'   => ['success', __('Published. It shows on the course page now.', 'gps-courses')],
+            /* translators: %d: minimum number of published reviews */
+            'approved'   => ['success', sprintf(__('Published. The Reviews section shows on the course page once the course has %d published reviews.', 'gps-courses'), (int) Reviews::setting('min_show'))],
             'hidden'     => ['success', __('Hidden. It no longer shows anywhere on the site.', 'gps-courses')],
             'restored'   => ['success', __('Restored.', 'gps-courses')],
             'replied'    => ['success', __('Reply saved.', 'gps-courses')],
