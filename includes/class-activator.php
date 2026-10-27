@@ -326,6 +326,58 @@ class Activator {
             KEY topic_id (topic_id)
         ) $charset;";
 
+        // Course reviews: one review per ticket (moderated: pending | published | hidden),
+        // and the review requests (recorded when the certificate is sent)
+        $reviews = "CREATE TABLE {$wpdb->prefix}gps_reviews (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            ticket_id BIGINT(20) UNSIGNED NOT NULL,
+            user_id BIGINT(20) UNSIGNED DEFAULT 0,
+            event_id BIGINT(20) UNSIGNED NOT NULL,
+            course_id BIGINT(20) UNSIGNED NOT NULL,
+            order_id BIGINT(20) UNSIGNED DEFAULT 0,
+            overall TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
+            aspects LONGTEXT NULL,
+            title VARCHAR(200) DEFAULT '',
+            body TEXT NULL,
+            recommend TINYINT(1) DEFAULT NULL,
+            display_mode VARCHAR(20) DEFAULT 'full',
+            display_name VARCHAR(191) DEFAULT '',
+            display_meta VARCHAR(255) DEFAULT '',
+            attended_at DATE DEFAULT NULL,
+            consent TINYINT(1) NOT NULL DEFAULT 0,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            featured TINYINT(1) NOT NULL DEFAULT 0,
+            reply TEXT NULL,
+            reply_at DATETIME DEFAULT NULL,
+            submitted_at DATETIME DEFAULT NULL,
+            updated_at DATETIME DEFAULT NULL,
+            published_at DATETIME DEFAULT NULL,
+            notified_at DATETIME DEFAULT NULL,
+            ip_hash VARCHAR(64) DEFAULT '',
+            PRIMARY KEY  (id),
+            UNIQUE KEY ticket_id (ticket_id),
+            KEY course_status (course_id, status),
+            KEY event_id (event_id),
+            KEY status (status),
+            KEY featured (featured)
+        ) $charset;";
+
+        $review_requests = "CREATE TABLE {$wpdb->prefix}gps_review_requests (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            ticket_id BIGINT(20) UNSIGNED NOT NULL,
+            user_id BIGINT(20) UNSIGNED DEFAULT 0,
+            event_id BIGINT(20) UNSIGNED NOT NULL,
+            course_id BIGINT(20) UNSIGNED NOT NULL,
+            requested_at DATETIME DEFAULT NULL,
+            expires_at DATETIME DEFAULT NULL,
+            reminded_at DATETIME DEFAULT NULL,
+            reviewed_at DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY ticket_id (ticket_id),
+            KEY course_id (course_id),
+            KEY requested_at (requested_at)
+        ) $charset;";
+
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
 
         // Create all tables silently
@@ -345,6 +397,8 @@ class Activator {
         dbDelta($topic_signups);
         dbDelta($announcements);
         dbDelta($announcement_recipients);
+        dbDelta($reviews);
+        dbDelta($review_requests);
 
         // Permalinks: only when WordPress has its rewrite object. A table repair can
         // run at plugins_loaded (version check), before $wp_rewrite exists: registering
@@ -352,6 +406,9 @@ class Activator {
         if (isset($GLOBALS['wp_rewrite']) && $GLOBALS['wp_rewrite'] instanceof \WP_Rewrite) {
             Posttypes::register();
             Certificate_Validation::add_rewrite_rules();
+            if (class_exists(__NAMESPACE__ . '\\Review_Page')) {
+                Review_Page::add_rewrite_rules(); // /review/<token>/
+            }
             flush_rewrite_rules();
         }
 
@@ -405,6 +462,9 @@ class Activator {
 
             // Audience: topic sign-ups and announcements (1.0.15)
             self::migrate_audience_tables();
+
+            // Course reviews and review requests (1.0.16)
+            self::migrate_review_tables();
 
             // CE credits with decimals; several seminar/session certificates per user
             self::migrate_ledger_decimal_credits();
@@ -472,6 +532,23 @@ class Activator {
             $have  = array_map('strtolower', (array) $wpdb->get_col("SHOW COLUMNS FROM $table"));
             if (array_diff($columns, $have)) {
                 error_log('GPS Courses: Adding missing audience columns...');
+                self::activate();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Ensure the course review tables (reviews, review requests) exist on
+     * existing installs (1.0.16). activate() runs dbDelta for every table,
+     * which only adds what is missing.
+     */
+    public static function migrate_review_tables() {
+        global $wpdb;
+        foreach (['gps_reviews', 'gps_review_requests'] as $name) {
+            $table = $wpdb->prefix . $name;
+            if ($wpdb->get_var("SHOW TABLES LIKE '$table'") !== $table) {
+                error_log('GPS Courses: Creating course review tables...');
                 self::activate();
                 return;
             }
@@ -650,6 +727,7 @@ class Activator {
         self::migrate_tickets_designated_attendee();
         self::migrate_session_individual_sales();
         self::migrate_qr_tables();
+        self::migrate_review_tables();
         return true;
     }
 
@@ -725,7 +803,7 @@ class Activator {
 
     public static function deactivate() {
         // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks)
-        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one'] as $hook) {
+        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest'] as $hook) {
             if (function_exists('wp_unschedule_hook')) {
                 wp_unschedule_hook($hook);
             } else {

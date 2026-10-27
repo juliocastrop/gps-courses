@@ -168,6 +168,18 @@ $num = [Account_Dashboard::class, 'num'];
                             <?php else : ?>
                                 <span class="gps-tab__muted-pill"><?php esc_html_e('Certificate in preparation', 'gps-courses'); ?></span>
                             <?php endif; ?>
+                            <?php if (!empty($c['review'])) : // Course reviews (Reviews::account_item) ?>
+                                <?php if ('rate' === $c['review']['state']) : ?>
+                                    <a class="gps-dbtn gps-dbtn--line gps-tab__btn-sm gps-tab__rate" href="<?php echo esc_url($c['review']['url']); ?>"><span aria-hidden="true">★</span> <?php esc_html_e('Rate this course', 'gps-courses'); ?><span class="screen-reader-text">: <?php echo esc_html($c['title']); ?></span></a>
+                                <?php else : ?>
+                                    <span class="gps-tab__review">
+                                        <span class="gps-tab__stars" role="img" aria-label="<?php echo esc_attr(sprintf(/* translators: %d: stars */ __('%d out of 5 stars', 'gps-courses'), $c['review']['overall'])); ?>"><span aria-hidden="true"><?php echo esc_html(str_repeat('★', $c['review']['overall'])); ?></span><span class="gps-tab__stars-off" aria-hidden="true"><?php echo esc_html(str_repeat('★', 5 - $c['review']['overall'])); ?></span></span>
+                                        <?php esc_html_e('Your review', 'gps-courses'); ?> ·
+                                        <span class="gps-tag <?php echo 'published' === $c['review']['status'] ? 'gps-tag--ok' : ('pending' === $c['review']['status'] ? 'gps-tag--warn' : ''); ?>"><?php echo esc_html(\GPSC\Reviews::status_label($c['review']['status'])); ?></span>
+                                    </span>
+                                    <a class="gps-tab__link" href="<?php echo esc_url($c['review']['url']); ?>"><?php esc_html_e('Edit review', 'gps-courses'); ?><span class="screen-reader-text">: <?php echo esc_html($c['title']); ?></span></a>
+                                <?php endif; ?>
+                            <?php endif; ?>
                         <?php else : ?>
                             <span class="gps-tag gps-tag--warn"><?php esc_html_e('Not attended', 'gps-courses'); ?></span>
                             <a class="gps-tab__link" href="<?php echo esc_url('mailto:' . $d['help_email'] . '?subject=' . rawurlencode($c['title'])); ?>"><?php esc_html_e('Contact us', 'gps-courses'); ?></a>

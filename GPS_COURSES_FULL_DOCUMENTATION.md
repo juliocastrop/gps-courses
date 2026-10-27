@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.5** |
+| Version | **1.0.16** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -29,6 +29,8 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 7. [Core Features](#core-features)
 8. [Individual Session Tickets (v1.0.4)](#individual-session-tickets-v104)
 8b. [Promotional QR Codes (v1.0.5)](#promotional-qr-codes-v105)
+8c. [Audience by topic (v1.0.15)](#audience-by-topic-v1015)
+8d. [Course reviews (v1.0.16)](#course-reviews-v1016)
 9. [Settings & Options](#settings--options)
 10. [REST API](#rest-api)
 11. [AJAX Endpoints](#ajax-endpoints)
@@ -433,6 +435,54 @@ One managed list of **topics** and **roles** (`Audience_Topics`, options `gps_au
 
 ---
 
+## Course reviews (v1.0.16)
+
+Written reviews from **verified attendees only**, moderated before they show. Part 1 (this version): written reviews, moderation, course page section, schema, featured shortcode, My Account entry point and the request hook. Not in part 1: the request email (GoHighLevel will send it) and video reviews.
+
+**Who can review:** the ticket is not cancelled, it was checked in (a row in `wp_gps_attendance`) and its order is not a test order (`Test_Orders::is_test()`). One review per ticket. The reviewer is the ticket's effective attendee (`Tickets_Admin::get_effective_attendee()`: designated attendee first, else the buyer).
+
+**Classes**
+- `Reviews` ([class-reviews.php](includes/class-reviews.php)) — data, aspects, settings, signed links, eligibility, save / moderate, requests, notifications (+ daily digest cron), aggregation, course page data + schema filters, `[gps_featured_reviews]`, My Account helper.
+- `Review_Page` ([class-review-page.php](includes/class-review-page.php)) — the `/review/<token>/` route, POST handling, rate limit, template data. Template [templates/page-review.php](templates/page-review.php) (theme header/footer).
+- `Reviews_Admin` ([class-reviews-admin.php](includes/class-reviews-admin.php)) — Courses › Reviews moderation screen, Settings › Course reviews, course editor "Course reviews" box, CSV export.
+- Course page section: [templates/course-reviews.php](templates/course-reviews.php), included by `single-gps_event.php` between Videos and Location (nav item "Reviews"). Assets: `assets/css/gps-reviews.css`, `assets/js/gps-reviews.js`, `assets/css/admin-reviews.css`, `assets/js/admin-reviews.js`.
+
+**Tables**
+- `wp_gps_reviews` — `id, ticket_id (UNIQUE), user_id, event_id` (the ticket's course or edition), `course_id` (master course: `Editions::of($event_id) ?: $event_id`; reviews aggregate there), `order_id, overall (1–5), aspects` (JSON `{aspect_id: 1–5}`), `title, body, recommend` (NULL / 0 / 1), `display_mode` (full | short | anon), `display_name, display_meta` (frozen at submit), `attended_at` (first check-in day), `consent, status` (pending | published | hidden), `featured, reply, reply_at, submitted_at, updated_at, published_at, notified_at` (digest), `ip_hash` (HMAC, never the IP).
+- `wp_gps_review_requests` — `id, ticket_id (UNIQUE), user_id, event_id, course_id, requested_at, expires_at` (UTC), `reminded_at` (reserved), `reviewed_at`.
+- Created by `Activator::activate()` (dbDelta); `Activator::migrate_review_tables()` runs from `maybe_create_tables()` (version bump) and `repair_tables()`, plus a once-a-day check (`gpsc_rv_schema_checked` transient).
+
+**Options / meta**
+- `gps_review_aspects` (autoload no) — `[{id, name, required, applies: all|hands_on, status: active|archived, order}]`. Stable slug IDs like the audience topics: renaming keeps ratings, archiving (never deleting) keeps old ratings and averages. Seeded: `hands-on` (Hands-on practice, required, hands-on courses), `instructor` (required), `venue` (Venue & organization). "Hands-on course" = `_gps_format` contains "hands"/"hybrid", or is empty.
+- `gps_review_settings` (autoload no) — `notify_same` (yes: use `Settings::get_notification_emails()`), `notify_emails`, `highlight_low` (≤3 stars), `digest` (daily digest instead of one email per review), `link_days` (default 60), `min_show` (published reviews before the section shows, default 3), `google_url` (Google review link; empty = no Google button/card).
+- Course meta `_gps_review_aspects_off` — aspect IDs the course does not ask about (course editor box; editions use their course's).
+- `gps_review_rewrite_flushed` — rewrite rules flushed for this plugin version.
+
+**Review link** — `/review/<token>/`, token = `base64url(ticket_id . '.' . expiry) . '.' . substr(hash_hmac('sha256', payload, wp_salt('auth') . '|gps-review'), 0, 32)`. No login needed; `?rating=1..5` preselects the overall stars (for the stars in the GHL email). The page is rendered inside the theme, never cached (`DONOTCACHEPAGE`, `nocache_headers()`), noindex (`wp_robots`, `X-Robots-Tag`, Yoast canonical/robots/schema off). GET shows, POST to the same URL saves (nonce `gps_review_form_<ticket_id>`, max 8 posts per token per hour). The ticket ID always comes from the verified token. States: form (new / edit), thanks (`?thanks=1`), removed (`?removed=1`), expired, ineligible, invalid (404). Editing a published review sends it back to pending; "Remove my review" deletes it. The thanks screen shows "Copy my review text" and "Review GPS on Google" to **every** reviewer (no review gating) when `google_url` is set.
+
+**Requests** — `Certificates::send_certificate()` fires `do_action('gps_certificate_sent', $ticket_id)` after `certificate_sent_at` is saved; `Reviews::issue_request()` records the request (if the ticket can be reviewed) and fires `do_action('gps_review_requested', $ticket_id, $url)`. WordPress sends **no** request email. A ticket already asked is not asked again unless its link expired and it has no review; Courses › Reviews › Requests › "New link" renews it (fires the hook again).
+
+**Course page** — `Reviews::course_page_data()` (filter `gpsc_course_page_data`) adds `$d['reviews']` (count, avg, distribution 5→1, would-recommend, aspect averages, items, editions). The section and the hero pill ("★★★★★ 4.9 · N verified reviews" → `#reviews`) show once `min_show` reviews are published. Edition chips (editions, or attended year; only with 2+), sort (recent / highest / lowest) and "Show all N reviews" (first 6) are client-side; without JS everything is listed. Optional "Also on Google" card when `google_url` is set. Schema via `gpsc_course_json_ld`: `aggregateRating` (1 decimal, bestRating 5, worstRating 1) and up to 10 `Review` nodes (author = name as shown, "Verified attendee" for anonymous), only while the section shows.
+
+**Featured** — `[gps_featured_reviews limit="3" course="0"]` (or `Reviews::render_featured($limit, $course_id)`): published reviews marked "Feature on home". Not placed on any Elementor page yet.
+
+**My Account › My Courses** — past rows of tickets the user attended (effective attendee, checked in, not test): "★ Rate this course" (fresh signed link) or the user's stars + status pill (Published / Waiting for approval / Not published) + "Edit review".
+
+**Admin** — Courses › **Reviews** (`admin.php?page=gps-reviews`, `manage_options`): KPIs (waiting, published, average, response rate = reviews / requests), tabs Pending / Published / Hidden / Requests, filters (course, rating incl. "3 or less"), search, rows with Approve & publish (saves a written reply too), Reply publicly, Feature on home, Contact privately (low ratings), Hide (spam / private data / abuse only), Restore; CSV export (formula-safe). Every action posts to `admin-post.php` (`gps_reviews_moderate|export|renew|aspects|settings`) with its own nonce. **Settings › Course reviews** (`section=reviews`): aspects manager, notifications, requests & display.
+
+**Emails** (Email_Catalog, group Admin) — `review_submitted` (one per new/edited review; low ratings highlighted) and `review_digest` (cron `gpsc_reviews_digest`, daily, only when the digest setting is on). Both go to the review recipients.
+
+**Hooks fired**
+```php
+do_action('gps_certificate_sent', $ticket_id);                            // Certificates::send_certificate()
+do_action('gps_review_requested', $ticket_id, $url);                      // request recorded / renewed
+do_action('gps_review_submitted', $review_id, $review);                   // new or edited review (status pending)
+do_action('gps_review_status_changed', $review_id, $new, $old, $review);  // pending|published|hidden, 'removed' when the attendee deletes it
+```
+Cache: any change to a published review purges the course's pages (`Course_Stage::purge_program_pages()`, FlyingPress + `gpsc_purge_course_urls`); featured changes also purge the home page.
+
+---
+
 ## Settings & Options
 
 Registered in [class-settings.php](includes/class-settings.php).
@@ -499,6 +549,11 @@ do_action('gps_ticket_created',     $ticket_id,     $order_id);
 do_action('gps_enrollment_created', $enrollment_id, $user_id);
 do_action('gps_attendance_recorded',$attendance_id, $user_id);
 do_action('gps_credits_awarded',    $credit_id,     $user_id);
+// Course reviews (v1.0.16) — see "Course reviews"
+do_action('gps_certificate_sent',      $ticket_id);
+do_action('gps_review_requested',      $ticket_id, $url);
+do_action('gps_review_submitted',      $review_id, $review);
+do_action('gps_review_status_changed', $review_id, $new_status, $old_status, $review);
 ```
 
 ### Listened (key WC hooks in `class-woocommerce.php`)
@@ -519,6 +574,7 @@ do_action('gps_credits_awarded',    $credit_id,     $user_id);
 | `gps_process_expired_waitlist` | Hourly | `class-seminar-waitlist.php` | Same for seminar program waitlist |
 | `gps_seminar_daily_cron` | Daily 8 AM | `class-seminar-notifications.php` | Reminder emails |
 | `gps_qr_geo_lookup` | One-shot per IP | `class-qr-tracker.php` | Async ip-api.com lookup, transient-cached |
+| `gpsc_reviews_digest` | Daily | `class-reviews.php` | Course reviews digest (only when the digest setting is on) |
 
 ---
 
@@ -537,6 +593,7 @@ Parent slug: **`gps-dashboard`** (capability: `manage_options`).
 - Email Notifications
 - Purchased Tickets
 - **QR Analytics** (v1.0.5)
+- **Course reviews** (v1.0.16, `gps-reviews`, Courses hub › Reviews)
 - Debug Tools
 
 ---
@@ -603,7 +660,10 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.15 (current)
+### 1.0.16 (current)
+- **Course reviews, part 1** — verified-attendee written reviews (checked in, not cancelled, not a test order), moderated (pending / published / hidden). Signed review link `/review/<token>/` (no login, `?rating=N`), My Account "Rate this course" / "Edit review", configurable rating aspects with stable IDs (Settings › Course reviews), course page Reviews section + hero rating pill + `aggregateRating`/`Review` schema, Courses › Reviews moderation (reply, feature, hide, restore, CSV, requests), admin emails `review_submitted` / `review_digest`, `[gps_featured_reviews]`. New tables `wp_gps_reviews`, `wp_gps_review_requests`. New hooks `gps_certificate_sent`, `gps_review_requested`, `gps_review_submitted`, `gps_review_status_changed` (GoHighLevel sends the request email later). See [Course reviews](#course-reviews-v1016).
+
+### 1.0.15
 - **Audience by topic** — managed topics and roles, topic-page sign-up with double opt-in, Reports › Audience, Announce to interested people, editable marketing consent, FluentCRM/GHL tags per topic and role. See [Audience by topic](#audience-by-topic-v1015).
 
 ### 1.0.5

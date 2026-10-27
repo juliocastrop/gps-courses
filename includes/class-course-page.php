@@ -1615,6 +1615,9 @@ class Course_Page {
         if (!empty($d['videos'])) {
             $s['videos'] = __('Videos', 'gps-courses');
         }
+        if (!empty($d['reviews']['show'])) {
+            $s['reviews'] = __('Reviews', 'gps-courses'); // Course reviews: enough published ones (Reviews::summary)
+        }
         if ('' !== $d['venue'] || '' !== $d['address'] || '' !== $d['city']) {
             $s['location'] = __('Location', 'gps-courses');
         }

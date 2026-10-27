@@ -73,6 +73,16 @@ get_header();
                 <p class="gps-cp-hero__tagline"><?php echo esc_html($d['tagline']); ?></p>
             <?php endif; ?>
 
+            <?php if (isset($sections['reviews'])) : // Course reviews: rating pill linking to the section ?>
+                <a class="gps-cp-rating" href="#reviews">
+                    <?php $gps_rv_full = max(0, min(5, (int) round((float) $d['reviews']['avg']))); ?>
+                    <span class="gps-cp-rating__stars" aria-hidden="true"><?php echo esc_html(str_repeat('★', $gps_rv_full)); ?><span class="gps-cp-rating__off"><?php echo esc_html(str_repeat('★', 5 - $gps_rv_full)); ?></span></span>
+                    <strong><?php echo esc_html(number_format_i18n((float) $d['reviews']['avg'], 1)); ?></strong>
+                    <span><?php echo esc_html(sprintf(/* translators: %s: number of reviews */ _n('%s verified review', '%s verified reviews', (int) $d['reviews']['count'], 'gps-courses'), number_format_i18n((int) $d['reviews']['count']))); ?></span>
+                    <span class="gps-sr"><?php echo esc_html(sprintf(/* translators: %s: average rating */ __('Average rating %s out of 5. Go to the reviews.', 'gps-courses'), number_format_i18n((float) $d['reviews']['avg'], 1))); ?></span>
+                </a>
+            <?php endif; ?>
+
             <?php if ('past' === $stage) : ?>
                 <p class="gps-cp-hero__past"><?php
                     $parts = array_filter([
@@ -404,6 +414,10 @@ get_header();
                     </ul>
                 </section>
             <?php endif; ?>
+
+            <?php if (isset($sections['reviews'])) {
+                include GPSC_PATH . 'templates/course-reviews.php'; // Course reviews (Reviews::summary)
+            } ?>
 
             <?php if (isset($sections['location'])) : ?>
                 <section class="gps-cp-card" id="location" aria-labelledby="gps-cp-location-h">

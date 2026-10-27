@@ -216,6 +216,20 @@ class Email_Catalog {
             ], ['placeholders' => ['order_number', 'status', 'customer'], 'parts' => 'GPSC\Woo::email_order_status_parts', 'sample' => 'GPSC\Woo::email_order_status_sample']),
 
 
+            'review_submitted' => $e('admin', __('New course review', 'gps-courses'), __('An attendee submits or edits a review (one email per review)', 'gps-courses'), __('Review notification recipients', 'gps-courses'), [
+                'subject' => 'New review ({rating}/5): {course}',
+                'heading' => 'A review is waiting for approval',
+                'intro'   => 'An attendee reviewed {course}. It shows on the course page once you approve it.',
+                'button'  => 'Open Course reviews',
+            ], ['placeholders' => ['course', 'rating', 'name'], 'parts' => 'GPSC\Reviews::email_parts', 'sample' => 'GPSC\Reviews::email_sample', 'manage_url' => 'admin.php?page=gps-settings&section=reviews']),
+
+            'review_digest' => $e('admin', __('Course reviews digest', 'gps-courses'), __('Once a day, when "Daily digest" is on in Settings › Course reviews', 'gps-courses'), __('Review notification recipients', 'gps-courses'), [
+                'subject' => '{count} course reviews waiting for approval',
+                'heading' => 'Reviews waiting for approval',
+                'intro'   => 'These reviews arrived since the last digest. They show on the course pages once you approve them.',
+                'button'  => 'Open Course reviews',
+            ], ['placeholders' => ['count'], 'sample' => 'GPSC\Reviews::digest_sample', 'manage_url' => 'admin.php?page=gps-settings&section=reviews']),
+
             'ai_search_digest' => $e('admin', __('AI Search weekly report', 'gps-courses'), __('Every week', 'gps-courses'), __('Notification recipients', 'gps-courses'), [
                 'subject' => 'AI Search: {count} pages need attention',
                 'heading' => 'AI Search weekly report',

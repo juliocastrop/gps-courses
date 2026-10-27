@@ -961,6 +961,14 @@ class Certificates {
                 ['%d']
             );
 
+            // Course reviews record the review request here (GoHighLevel sends the email).
+            // The certificate is already sent: a failing listener must not break this (or a bulk send)
+            try {
+                do_action('gps_certificate_sent', (int) $ticket_id);
+            } catch (\Throwable $e) {
+                error_log('GPS Courses: gps_certificate_sent listener failed for ticket ' . (int) $ticket_id . ': ' . $e->getMessage());
+            }
+
             return [
                 'success' => true,
                 'message' => __('Certificate sent successfully', 'gps-courses'),

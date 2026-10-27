@@ -82,6 +82,10 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-legal-page.php';
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
+        // Course reviews: data, the /review/<token>/ page, admin screen and settings
+        require_once GPSC_PATH . 'includes/class-reviews.php';
+        require_once GPSC_PATH . 'includes/class-review-page.php';
+        require_once GPSC_PATH . 'includes/class-reviews-admin.php';
         require_once GPSC_PATH . 'includes/class-admin-menu.php';
         require_once GPSC_PATH . 'includes/class-admin-lists.php';
         require_once GPSC_PATH . 'includes/class-ticket-types-admin.php';
@@ -180,6 +184,9 @@ class Plugin {
         AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Legal_Page::init(); // Terms & Privacy page in the GPS design (+ the GIA privacy section)
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates
+        Reviews::init();       // Course reviews: requests on certificate sent, course page section, schema, featured shortcode
+        Review_Page::init();   // /review/<token>/: the signed review form (no login needed)
+        Reviews_Admin::init(); // Courses › Reviews moderation, Settings › Course reviews, course editor box
         Admin_Menu::init();
         Admin_Lists::init();
         Ticket_Types_Admin::init(); // Ticket types: grouped list, editor in the GPS admin look, Duplicate

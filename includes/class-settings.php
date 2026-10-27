@@ -23,6 +23,7 @@ if (!defined('ABSPATH')) exit;
  *                    gps_seminar_page_settings   moderator, topics, FAQs (Seminar_Page)
  *   tickets          gps_ticket_settings         ticket prefix, product category (here)
  *   audience         (admin-post forms)          topics and roles (Audience_Admin)
+ *   reviews          (admin-post forms)          rating aspects, notifications, requests & display (Reviews_Admin)
  */
 class Settings {
 
@@ -169,6 +170,7 @@ class Settings {
             'seminars'        => [__('Monthly Seminars', 'gps-courses'), __('Visibility, moderator, topics, policies', 'gps-courses')],
             'tickets'         => [__('Tickets & QR', 'gps-courses'), __('Code prefix, product category', 'gps-courses')],
             'audience'        => [__('Topics and roles', 'gps-courses'), __('Forms, sign-ups, reports, CRM tags', 'gps-courses')],
+            'reviews'         => [__('Course reviews', 'gps-courses'), __('Rating aspects, notifications, display', 'gps-courses')],
         ];
     }
 
@@ -279,6 +281,11 @@ class Settings {
                         case 'audience':
                             if (class_exists(__NAMESPACE__ . '\\Audience_Admin')) {
                                 Audience_Admin::render_settings();
+                            }
+                            break;
+                        case 'reviews':
+                            if (class_exists(__NAMESPACE__ . '\\Reviews_Admin')) {
+                                Reviews_Admin::render_settings();
                             }
                             break;
                         default:

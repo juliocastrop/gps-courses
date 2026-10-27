@@ -1601,3 +1601,42 @@ body.gps-account-v2 #add_payment_method #place_order {
 body.gps-account-v2 #add_payment_method #place_order:hover {
     background: var(--gps-blue);
 }
+
+/* ===================================================================
+ * Course reviews (My Courses › Past courses)
+ * =================================================================== */
+
+#gps-dash .screen-reader-text {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+#gps-dash .gps-tab__rate span[aria-hidden="true"] {
+    color: #8a6d38;
+}
+
+#gps-dash .gps-tab__review {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--gps-muted);
+}
+
+#gps-dash .gps-tab__stars {
+    color: #8a6d38;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+#gps-dash .gps-tab__stars-off {
+    color: #c9d1dd;
+}

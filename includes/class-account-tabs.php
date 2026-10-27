@@ -271,6 +271,8 @@ class Account_Tabs {
             if (!$used && ('' === $start || $end >= $today)) {
                 $upcoming[] = $item;
             } else {
+                // Course reviews: "Rate this course" / the attendee's review (null when it does not apply)
+                $item['review'] = class_exists(__NAMESPACE__ . '\\Reviews') && $r->checked_in_at ? Reviews::account_item((int) $r->id, $uid) : null;
                 $past[] = $item;
             }
         }
