@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.16** |
+| Version | **1.0.17** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -31,6 +31,7 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 8b. [Promotional QR Codes (v1.0.5)](#promotional-qr-codes-v105)
 8c. [Audience by topic (v1.0.15)](#audience-by-topic-v1015)
 8d. [Course reviews (v1.0.16)](#course-reviews-v1016)
+8e. [GoHighLevel guard & integrations health (v1.0.17)](#gohighlevel-guard--integrations-health-v1017)
 9. [Settings & Options](#settings--options)
 10. [REST API](#rest-api)
 11. [AJAX Endpoints](#ajax-endpoints)
@@ -264,6 +265,8 @@ Linked entities via post meta.
 | `class-elementor.php` | Widget category + 19 widget registrations |
 | `class-shortcodes.php` | Frontend shortcodes |
 | `class-debug-helper.php` | Diagnostic admin tools |
+| **`class-ghl-guard.php`** | **v1.0.17** — `GHL_Guard`: vetoes GoHighLevel WooCommerce webhooks for test orders / customers and unpublished products |
+| **`class-integrations-health.php`** | **v1.0.17** — `Integrations_Health`: daily LeadConnector + GHL webhooks check, `integrations_alert` email, status card on Orders Diagnostic |
 | `helpers.php` | Date/format/sanitize utilities |
 | `emails/class-ticket-email.php` | `WC_Email` subclass for ticket confirmation |
 | `emails/class-credits-email.php` | `WC_Email` subclass for CE credit notifications |
@@ -483,6 +486,32 @@ Cache: any change to a published review purges the course's pages (`Course_Stage
 
 ---
 
+## GoHighLevel guard & integrations health (v1.0.17)
+
+GoHighLevel (GHL) receives the site's data through **WooCommerce's native webhooks** created by the GHL WooCommerce integration (product / customer / order, created + updated; delivery URL on `leadconnectorhq.com`) and through the **LeadConnector** WP plugin (OAuth). Two problems this version addresses: QA data (a `+gps` alias customer and order) reached GHL, and LeadConnector silently lost its connection for weeks (every call returned 401 "Invalid JWT").
+
+**`GHL_Guard`** ([class-ghl-guard.php](includes/class-ghl-guard.php)) — filter `woocommerce_webhook_should_deliver` (priority 20). Only webhooks whose delivery URL host contains a GHL host (`leadconnectorhq.com`, `msgsndr.com`; filter `gpsc_ghl_webhook_hosts`) are looked at; every other webhook is untouched, and any error returns the original decision.
+- `order.*` — skipped when `Test_Orders::is_test()` or the billing email / the customer account email matches the test patterns (`Test_Orders::email_matches()`, GPS Courses › Settings › Test orders). The email is checked because WooCommerce decides delivery when the order is first saved, before the auto-flag runs. An order unmarked by hand (`_gps_test_order` = `no`) is always delivered.
+- `customer.*` — skipped when the account email or `billing_email` matches the test patterns.
+- `product.*` — skipped when the product (or a variation's parent) is not `publish` (draft, pending, private). Published and trashed (so `product.deleted` of a published product still reaches GHL) are delivered.
+- Reusable: `GHL_Guard::should_skip($topic, $resource_id)` (topic `'order.updated'` or just `'order'`), `GHL_Guard::is_test_email($email)`, `GHL_Guard::is_ghl_url($url)`. Filter `gpsc_ghl_skip_resource ($skip, $resource, $id, $topic, $event)`; action `gpsc_ghl_delivery_skipped ($topic, $id)`.
+- Count of held-back deliveries: option `gps_ghl_guard_stats` (`count`, `last_at`, `last`; autoload no), shown on the status card. Nothing is written to the PHP error log.
+- WooCommerce does not resend skipped deliveries. Data already in GHL must be deleted there by hand.
+
+**`Integrations_Health`** ([class-integrations-health.php](includes/class-integrations-health.php)) — daily cron `gpsc_integrations_health` (scheduled on `init`, cleared in `Activator::deactivate()`). Each check returns `ok | down | unknown` plus a detail:
+- `leadconnector` — if the LeadConnector plugin is active, calls its route internally: `rest_do_request(GET /leadconnector_api/v1/proxy?endpoint=wp_validate_auth_state)` as the first administrator (`wp_set_current_user()`, restored in `finally`; ID cached in transient `gpsc_ih_admin_id`). `is_connection_status_active` true → ok, false → down. LeadConnector refreshes an expired OAuth access token (it lasts about a day) during that call but still answers false (it retries with the old token), so when its test call got HTTP 401 the route is asked once more. Connected but GoHighLevel did not answer (timeout, 429, 5xx) → unknown. Plugin inactive, route missing or no status in the answer → unknown (no alert). Note: the call itself makes LeadConnector fetch its funnel list and, on 401, rotate its OAuth tokens (the same thing opening WP Admin › LeadConnector does).
+- `webhooks` — every WooCommerce webhook delivering to a GHL host (`WC_Data_Store::load('webhook')->search_webhooks(['limit' => -1])` + `wc_get_webhook()`) must be `active`; `paused` / `disabled` (WooCommerce disables a webhook after repeated failures) → down. Failure counts > 0 are listed in the detail. No GHL webhook at all → down.
+- `ghl_api` — only when `GPSC_GHL_TOKEN` is defined (future direct sync): `GET https://services.leadconnectorhq.com/locations/{GPSC_GHL_LOCATION_ID}` (`Authorization: Bearer`, `Version: 2021-07-28`, timeout 15). 200 → ok, 429 / 5xx / network error → unknown, other → down. Not listed while the constant is undefined.
+- More checks: filter `gpsc_integrations_health_checks` (`[key => ['status', 'detail', 'label', 'fix']]`).
+
+Result stored in option `gps_integrations_health` (autoload no): `checked_at` (site time) and per check `status, detail, label, fix, since, alerted_at` (UTC).
+
+**Alert email** `integrations_alert` (Email_Catalog, group Admin, can be switched off) to `Settings::get_notification_emails()`: sent when a check becomes `down` (from ok / unknown / first run), as a reminder when it is still down 3 days after the last alert (`REMIND_DAYS`), and once when it goes from down back to `ok`. One email per run, listing each down check with its detail, "down since" and how to fix it (LeadConnector: WP Admin › LeadConnector › reconnect; webhooks: WooCommerce › Settings › Advanced › Webhooks › set to Active, or reconnect the integration in GHL). Placeholder `{summary}`.
+
+**Admin** — status card "GoHighLevel integrations" on Tools › **Orders Diagnostic** (`#gps-integrations`): each check, last checked, held-back count and a **Check now** button (`admin-post.php?action=gpsc_integrations_check`, nonce + `manage_options`; runs the checks, same alert rules, redirects back). While a check is down, an error notice shows on GPS Courses screens only (`Admin_Menu::current()`), with "Hide for today" (`admin-post.php?action=gpsc_integrations_dismiss`, user meta `gpsc_integrations_notice_dismissed` = date).
+
+---
+
 ## Settings & Options
 
 Registered in [class-settings.php](includes/class-settings.php).
@@ -575,6 +604,7 @@ do_action('gps_review_status_changed', $review_id, $new_status, $old_status, $re
 | `gps_seminar_daily_cron` | Daily 8 AM | `class-seminar-notifications.php` | Reminder emails |
 | `gps_qr_geo_lookup` | One-shot per IP | `class-qr-tracker.php` | Async ip-api.com lookup, transient-cached |
 | `gpsc_reviews_digest` | Daily | `class-reviews.php` | Course reviews digest (only when the digest setting is on) |
+| `gpsc_integrations_health` | Daily | `class-integrations-health.php` | GoHighLevel connections check; `integrations_alert` email on down / reminder / recovered |
 
 ---
 
@@ -660,7 +690,11 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.16 (current)
+### 1.0.17 (current)
+- **GoHighLevel guard** — WooCommerce webhooks delivering to GoHighLevel (`leadconnectorhq.com`, `msgsndr.com`; filter `gpsc_ghl_webhook_hosts`) are not delivered for test orders (flag or test-pattern billing / account email), test customers or unpublished products (`woocommerce_webhook_should_deliver`). Reusable `GHL_Guard::should_skip($topic, $id)`, filter `gpsc_ghl_skip_resource`.
+- **Integrations health** — daily cron `gpsc_integrations_health` checks the LeadConnector connection (its `wp_validate_auth_state` route), the GHL webhooks (must be Active) and, once defined, the `GPSC_GHL_TOKEN`. Option `gps_integrations_health`; admin email `integrations_alert` (down, reminder every 3 days, recovered); status card + "Check now" on Tools › Orders Diagnostic; notice on GPS screens while down. See [GoHighLevel guard & integrations health](#gohighlevel-guard--integrations-health-v1017).
+
+### 1.0.16
 - **Course reviews, part 1** — verified-attendee written reviews (checked in, not cancelled, not a test order), moderated (pending / published / hidden). Signed review link `/review/<token>/` (no login, `?rating=N`), My Account "Rate this course" / "Edit review", configurable rating aspects with stable IDs (Settings › Course reviews), course page Reviews section + hero rating pill + `aggregateRating`/`Review` schema, Courses › Reviews moderation (reply, feature, hide, restore, CSV, requests), admin emails `review_submitted` / `review_digest`, `[gps_featured_reviews]`. New tables `wp_gps_reviews`, `wp_gps_review_requests`. New hooks `gps_certificate_sent`, `gps_review_requested`, `gps_review_submitted`, `gps_review_status_changed` (GoHighLevel sends the request email later). See [Course reviews](#course-reviews-v1016).
 
 ### 1.0.15

@@ -236,6 +236,13 @@ class Email_Catalog {
                 'intro'   => '',
                 'button'  => 'Open AI Search',
             ], ['placeholders' => ['count'], 'parts' => 'GPSC\AI_Search_Admin::email_parts', 'sample' => 'GPSC\AI_Search_Admin::email_sample']),
+
+            'integrations_alert' => $e('admin', __('Integration alert (GoHighLevel)', 'gps-courses'), __('The daily check finds a connection down (reminder every 3 days while down) or working again', 'gps-courses'), __('Notification recipients', 'gps-courses'), [
+                'subject' => 'Integration alert: {summary}',
+                'heading' => 'Integration alert',
+                'intro'   => 'The daily check of the connections between the website and GoHighLevel found a change: {summary}.',
+                'button'  => 'Open integration status',
+            ], ['placeholders' => ['summary'], 'parts' => 'GPSC\Integrations_Health::email_parts', 'sample' => 'GPSC\Integrations_Health::email_sample', 'manage_url' => 'admin.php?page=gps-orders-diagnostic']),
         ];
 
         $all = apply_filters('gpsc_email_catalog', $all);

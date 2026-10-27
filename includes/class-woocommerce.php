@@ -607,6 +607,10 @@ class Woo {
                     <?php endforeach; ?>
                 </section>
 
+                <?php if (class_exists(__NAMESPACE__ . '\\Integrations_Health')) {
+                    Integrations_Health::render_card(); // GoHighLevel connections: status, "Check now"
+                } ?>
+
                 <?php if ($guest_records > 0) : ?>
                 <section class="gps-set-card gps-tl-card is-warn" aria-labelledby="gps-od-fix-h">
                     <div class="gps-tl-card__head">

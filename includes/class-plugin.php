@@ -32,6 +32,9 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-certificate-validation.php';
         require_once GPSC_PATH . 'includes/class-reports.php';
         require_once GPSC_PATH . 'includes/class-test-orders.php';
+        // GoHighLevel: keep test data out of the WooCommerce webhooks, daily connection check
+        require_once GPSC_PATH . 'includes/class-ghl-guard.php';
+        require_once GPSC_PATH . 'includes/class-integrations-health.php';
         require_once GPSC_PATH . 'includes/class-report-data.php';
         require_once GPSC_PATH . 'includes/class-report-exports.php';
         require_once GPSC_PATH . 'includes/class-reports-dashboard.php';
@@ -133,6 +136,8 @@ class Plugin {
         Reports::init();
         // Reports dashboard: test orders, data layer, exports center
         Test_Orders::init();
+        GHL_Guard::init();           // GHL webhooks: no test orders / customers, no unpublished products
+        Integrations_Health::init(); // daily LeadConnector + webhooks check, integrations_alert email
         Report_Data::init();
         Report_Exports::init();
         Reports_Dashboard::init();
