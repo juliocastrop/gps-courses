@@ -61,6 +61,16 @@ class Order_Cancellations {
             ));
         }
 
+        // Monthly Seminars program registrations (credits already earned for
+        // attended sessions stay: they were earned before the refund)
+        $reg_table = $wpdb->prefix . 'gps_seminar_registrations';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $reg_table)) === $reg_table) {
+            $cancelled += (int) $wpdb->query($wpdb->prepare(
+                "UPDATE {$reg_table} SET status = 'cancelled' WHERE order_id = %d AND status IN ('active', 'on_hold')",
+                $order_id
+            ));
+        }
+
         if ($cancelled && $order) {
             $order->add_order_note(sprintf(
                 /* translators: 1: tickets cancelled, 2: CE credits revoked */
