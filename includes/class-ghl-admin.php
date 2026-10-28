@@ -65,6 +65,11 @@ class GHL_Admin {
             'retry'   => ['success', __('The update was queued again.', 'gps-courses')],
             'retried' => ['success', __('Failed updates were queued again.', 'gps-courses')],
             'none'    => ['info', __('Nothing to retry.', 'gps-courses')],
+            'nightly_done'           => ['success', __('Nightly maintenance ran: see the result on its card and in Activity.', 'gps-courses')],
+            'nightly_error'          => ['warning', __('Nightly maintenance ran with an error: see its card and Activity.', 'gps-courses')],
+            'nightly_off'            => ['info', __('Nightly maintenance only runs while "Send to GoHighLevel" is on.', 'gps-courses')],
+            'nightly_not_configured' => ['error', __('GPSC_GHL_TOKEN / GPSC_GHL_LOCATION_ID missing in wp-config.php.', 'gps-courses')],
+            'nightly_busy'           => ['info', __('Nightly maintenance is already running. Try again in a few minutes.', 'gps-courses')],
         ];
         if (isset($map[$msg])) {
             echo '<div class="notice notice-' . esc_attr($map[$msg][0]) . ' inline gps-ghl-notice"><p>' . esc_html($map[$msg][1]) . '</p></div>';
@@ -113,8 +118,14 @@ class GHL_Admin {
                     <?php self::render_pipeline($s, $pipelines, $ready); ?>
                 </div>
                 <?php self::render_webhook($s); ?>
+                <?php if (class_exists(__NAMESPACE__ . '\\GHL_Nightly')) {
+                    GHL_Nightly::render_card($s);
+                } ?>
                 <div class="gps-ghl-savebar"><button type="submit" class="gps-set-btn gps-set-btn--primary"><?php esc_html_e('Save changes', 'gps-courses'); ?></button></div>
             </form>
+            <?php if (class_exists(__NAMESPACE__ . '\\GHL_Nightly')) {
+                GHL_Nightly::render_run_form();
+            } ?>
 
             <?php self::render_activity(); ?>
         </div>
@@ -310,7 +321,7 @@ class GHL_Admin {
                 </ol>
                 <label class="gps-ghl-check gps-ghl-check--plain"><input type="checkbox" name="new_secret" value="1"> <span><?php esc_html_e('Create a new address when saving (the old one stops working)', 'gps-courses'); ?></span></label>
             <?php endif; ?>
-            <p class="gps-set-help"><?php esc_html_e('Only opt-outs are taken from GoHighLevel, and they are recorded even while sending is off. Consent is given on the site only.', 'gps-courses'); ?></p>
+            <p class="gps-set-help"><?php esc_html_e('Only opt-outs are taken from GoHighLevel, and they are recorded even while sending is off. Consent is given on the site only. Without this workflow, the nightly DND check (Nightly maintenance, below) records them within a day.', 'gps-courses'); ?></p>
         </section>
         <?php
     }
@@ -337,6 +348,7 @@ class GHL_Admin {
             'seminar_waitlist'   => __('Monthly Seminars waitlist', 'gps-courses'),
             'consent'            => __('Consent', 'gps-courses'),
             'inbound_optout'     => __('From GoHighLevel', 'gps-courses'),
+            'normalize'          => __('Tag cleanup', 'gps-courses'),
         ];
     }
 
@@ -471,6 +483,11 @@ class GHL_Admin {
                 echo '<span class="gps-ghl-err">' . esc_html((string) $r->error) . '</span>';
             }
         }
+        // Nightly report rows (tag cleanup, opt-outs) are not jobs: no "Retry now"
+        if (!GHL_Sync::is_job_event((string) $r->event)) {
+            echo '</span>';
+            return;
+        }
         // A waiting job gets "Retry now" once it failed or its run is late (lost)
         if ('queued' === $status && 0 === (int) $r->attempts && (!$next || $next >= $now - GHL_Sync::STALE_MINUTES * MINUTE_IN_SECONDS)) {
             echo '</span>';
@@ -514,6 +531,8 @@ class GHL_Admin {
             'pipeline_id' => isset($_POST['pipeline_id']) ? sanitize_text_field(wp_unslash($_POST['pipeline_id'])) : $old['pipeline_id'],
             'stages'      => [],
             'secret'      => (string) $old['secret'],
+            'nightly_normalize' => !empty($_POST['nightly_normalize']) ? 'yes' : 'no',
+            'nightly_dnd'       => !empty($_POST['nightly_dnd']) ? 'yes' : 'no',
         ];
         foreach (GHL_Sync::CATEGORIES as $cat) {
             $new['cats'][$cat] = !empty($cats[$cat]) ? 'yes' : 'no';

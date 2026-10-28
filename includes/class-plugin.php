@@ -40,6 +40,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-ghl-client.php';
         require_once GPSC_PATH . 'includes/class-ghl-sync.php';
         require_once GPSC_PATH . 'includes/class-ghl-admin.php';
+        require_once GPSC_PATH . 'includes/class-ghl-nightly.php';
         require_once GPSC_PATH . 'includes/class-report-data.php';
         require_once GPSC_PATH . 'includes/class-report-exports.php';
         require_once GPSC_PATH . 'includes/class-reports-dashboard.php';
@@ -89,6 +90,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-page-faqs.php';
         require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-legal-page.php';
+        require_once GPSC_PATH . 'includes/class-meta-descriptions.php';
         require_once GPSC_PATH . 'includes/class-not-found-page.php';
         require_once GPSC_PATH . 'includes/class-not-found-log.php';
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
@@ -148,6 +150,7 @@ class Plugin {
         LC_Keepalive::init();        // refreshes LeadConnector's OAuth tokens twice a day so its connection does not expire
         GHL_Sync::init();            // site events → queued GoHighLevel updates (Action Scheduler), inbound opt-out webhook
         GHL_Admin::init();           // Settings › GoHighLevel, course editor "GoHighLevel course tag"
+        GHL_Nightly::init();         // daily: legacy GHL tags → current ones, Email DND in GHL → opt-out on the site
         Report_Data::init();
         Report_Exports::init();
         Reports_Dashboard::init();
@@ -198,6 +201,7 @@ class Plugin {
         Page_Faqs::init(); // Questions & answers on Home (GPS FAQ widget), About and Contact
         AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Legal_Page::init(); // Terms & Privacy page in the GPS design (+ the GIA privacy section)
+        Meta_Descriptions::init(); // Yoast meta description: fallbacks for pages without one, long ones cut at 160
         Not_Found_Page::init(); // Branded 404 page inside the theme (Settings › Website pages › 404 page)
         Not_Found_Log::init();  // Tools › Not found (404): every front-end 404, for redirects
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates

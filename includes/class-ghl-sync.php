@@ -54,7 +54,12 @@ if (!defined('ABSPATH')) exit;
  *
  * Inbound: POST /wp-json/gps-courses/v1/ghl/webhook?key=<secret> with
  * {email, dnd} records an opt-out on the site (Audience_Signup::unsubscribe)
- * without echoing it back to GoHighLevel.
+ * without echoing it back to GoHighLevel (record_inbound_optout(), shared
+ * with the nightly DND check of GHL_Nightly).
+ *
+ * Nightly (GHL_Nightly, cron gpsc_ghl_nightly): legacy tag cleanup and the
+ * Email DND → site opt-out check; report rows 'normalize' / 'inbound_optout'
+ * in the same log, never retried as jobs (is_job_event()).
  */
 class GHL_Sync {
 
@@ -180,6 +185,9 @@ class GHL_Sync {
             'pipeline_id' => self::DEFAULT_PIPELINE,
             'stages'      => self::DEFAULT_STAGES,
             'secret'      => '',
+            // Nightly maintenance (GHL_Nightly)
+            'nightly_normalize' => 'yes',
+            'nightly_dnd'       => 'yes',
         ];
     }
 
@@ -320,9 +328,9 @@ class GHL_Sync {
     public static function retry($id) {
         global $wpdb;
         $table = self::table();
-        $row   = $wpdb->get_row($wpdb->prepare("SELECT id, status FROM $table WHERE id = %d", (int) $id));
-        if (!$row || !in_array($row->status, ['queued', 'failed'], true)) {
-            return false;
+        $row   = $wpdb->get_row($wpdb->prepare("SELECT id, status, event FROM $table WHERE id = %d", (int) $id));
+        if (!$row || !in_array($row->status, ['queued', 'failed'], true) || !self::is_job_event((string) $row->event)) {
+            return false; // nightly maintenance rows are a report, not a job: the next run does it again
         }
         $data = ['status' => 'queued', 'next_at' => current_time('mysql'), 'updated_at' => current_time('mysql')];
         if ('failed' === $row->status) {
@@ -339,10 +347,16 @@ class GHL_Sync {
         global $wpdb;
         $table = self::table();
         $ids   = array_map('intval', (array) $wpdb->get_col("SELECT id FROM $table WHERE status = 'failed' ORDER BY id ASC LIMIT 500"));
+        $n     = 0;
         foreach ($ids as $id) {
-            self::retry($id);
+            $n += self::retry($id) ? 1 : 0;
         }
-        return count($ids);
+        return $n;
+    }
+
+    /** A queued update (EVENTS) rather than a report row (inbound_optout, normalize). */
+    public static function is_job_event($event) {
+        return isset(self::EVENTS[(string) $event]);
     }
 
     /** [queued, sent today, failed] for the Activity header. */
@@ -640,8 +654,8 @@ class GHL_Sync {
         $wpdb->update(self::table(), $data, ['id' => (int) $row->id]);
     }
 
-    /** Shared request budget: $n requests in the current 10 s window. */
-    protected static function rate_take($n) {
+    /** Shared request budget: $n requests in the current 10 s window (jobs and GHL_Nightly). */
+    public static function rate_take($n) {
         $now    = time();
         $window = get_transient(self::RATE_KEY);
         $window = is_array($window) && isset($window['t'], $window['n']) && ($now - (int) $window['t']) < 10 ? $window : ['t' => $now, 'n' => 0];
@@ -1458,11 +1472,16 @@ class GHL_Sync {
         $since  = gmdate('Y-m-d H:i:s', (int) current_time('timestamp') - DAY_IN_SECONDS);
         $failed = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE status = 'failed' AND updated_at >= %s", $since));
         $sent   = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE status = 'sent' AND updated_at >= %s", $since));
+        $detail = $failed
+            ? sprintf(_n('%d update to GoHighLevel failed in the last 24 hours.', '%d updates to GoHighLevel failed in the last 24 hours.', $failed, 'gps-courses'), $failed)
+            : sprintf(_n('%d update sent in the last 24 hours, none failed.', '%d updates sent in the last 24 hours, none failed.', $sent, 'gps-courses'), $sent);
+        $nightly = class_exists(__NAMESPACE__ . '\\GHL_Nightly') ? GHL_Nightly::status_text() : '';
+        if ('' !== $nightly) {
+            $detail .= ' ' . $nightly; // "Nightly: last run …, normalized N, opt-outs N."
+        }
         $checks['ghl_sync'] = [
             'status' => $failed ? 'down' : 'ok',
-            'detail' => $failed
-                ? sprintf(_n('%d update to GoHighLevel failed in the last 24 hours.', '%d updates to GoHighLevel failed in the last 24 hours.', $failed, 'gps-courses'), $failed)
-                : sprintf(_n('%d update sent in the last 24 hours, none failed.', '%d updates sent in the last 24 hours, none failed.', $sent, 'gps-courses'), $sent),
+            'detail' => $detail,
             'label'  => __('GoHighLevel direct sync', 'gps-courses'),
             'fix'    => __('GPS Courses › Settings › GoHighLevel › Activity: read the error of the failed rows, fix the cause, then "Retry all failed".', 'gps-courses'),
         ];
@@ -1523,22 +1542,40 @@ class GHL_Sync {
             || (isset($p['dndSettings']['Email']['status']) && 'active' === $p['dndSettings']['Email']['status'])
             || (isset($p['customData']['dnd']) && self::truthy($p['customData']['dnd']));
 
-        if ('' !== $email && $optout && class_exists(__NAMESPACE__ . '\\Audience_Signup') && !Audience_Signup::is_unsubscribed($email)) {
-            self::$inbound = true;
-            try {
-                Audience_Signup::unsubscribe($email);
-            } finally {
-                self::$inbound = false;
-            }
-            global $wpdb;
-            $now = current_time('mysql');
-            $wpdb->insert(self::table(), [
-                'created_at' => $now, 'updated_at' => $now, 'email' => $email, 'event' => 'inbound_optout',
-                'subject' => __('Unsubscribed in GoHighLevel', 'gps-courses'), 'args' => '{}', 'dedupe' => '',
-                'summary' => __('Opt-out recorded on the site', 'gps-courses'), 'status' => 'sent', 'attempts' => 1,
-            ]);
+        if ('' !== $email && $optout) {
+            self::record_inbound_optout($email);
         }
         return new \WP_REST_Response(['ok' => true], 200);
+    }
+
+    /**
+     * Record an opt-out made in GoHighLevel on the site (webhook and the nightly
+     * DND check): Audience_Signup::unsubscribe() with $inbound on, so nothing is
+     * queued back to GoHighLevel, and an 'inbound_optout' Activity row.
+     *
+     * @param string $email
+     * @param string $subject Activity label ('': "Unsubscribed in GoHighLevel")
+     * @return bool true when recorded now; false when invalid or already unsubscribed
+     */
+    public static function record_inbound_optout($email, $subject = '') {
+        $email = strtolower(trim((string) $email));
+        if (!is_email($email) || !class_exists(__NAMESPACE__ . '\\Audience_Signup') || Audience_Signup::is_unsubscribed($email)) {
+            return false;
+        }
+        self::$inbound = true;
+        try {
+            Audience_Signup::unsubscribe($email);
+        } finally {
+            self::$inbound = false;
+        }
+        global $wpdb;
+        $now = current_time('mysql');
+        $wpdb->insert(self::table(), [
+            'created_at' => $now, 'updated_at' => $now, 'email' => $email, 'event' => 'inbound_optout',
+            'subject' => self::clip('' !== (string) $subject ? (string) $subject : __('Unsubscribed in GoHighLevel', 'gps-courses'), 191), 'args' => '{}', 'dedupe' => '',
+            'summary' => __('Opt-out recorded on the site', 'gps-courses'), 'status' => 'sent', 'attempts' => 1,
+        ]);
+        return true;
     }
 
     protected static function truthy($v) {

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.20** |
+| Version | **1.0.21** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -35,6 +35,7 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 8f. [GoHighLevel direct sync (v1.0.18)](#gohighlevel-direct-sync-v1018)
 8g. [LeadConnector keep-alive (v1.0.19)](#leadconnector-keep-alive-v1019)
 8h. [404 page & not-found log (v1.0.20)](#404-page--not-found-log-v1020)
+8i. [Meta descriptions & GoHighLevel nightly maintenance (v1.0.21)](#meta-descriptions--gohighlevel-nightly-maintenance-v1021)
 9. [Settings & Options](#settings--options)
 10. [REST API](#rest-api)
 11. [AJAX Endpoints](#ajax-endpoints)
@@ -272,6 +273,8 @@ Linked entities via post meta.
 | **`class-integrations-health.php`** | **v1.0.17** — `Integrations_Health`: daily LeadConnector + GHL webhooks check, `integrations_alert` email, status card on Orders Diagnostic |
 | **`class-not-found-page.php`** | **v1.0.20** — `Not_Found_Page`: branded 404 page (`templates/page-404.php`, `assets/css/gps-404.css`) inside the theme; switch Settings › Website pages › 404 page |
 | **`class-not-found-log.php`** | **v1.0.20** — `Not_Found_Log`: records front-end 404s in `wp_gps_404_log`, daily prune, Tools › Not found (404) |
+| **`class-meta-descriptions.php`** | **v1.0.21** — `Meta_Descriptions`: Yoast `wpseo_metadesc` fallbacks (faculty profiles, Terms & Privacy, /courses/, any singular page) and the 160-character cap |
+| **`class-ghl-nightly.php`** | **v1.0.21** — `GHL_Nightly`: daily GoHighLevel maintenance (legacy tag cleanup, Email DND → site opt-outs), card + Run now in Settings › GoHighLevel |
 | **`class-lc-keepalive.php`** | **v1.0.19** — `LC_Keepalive`: refreshes the LeadConnector plugin's OAuth tokens twice a day (its own refresh is broken), diagnostics on the status cards |
 | `helpers.php` | Date/format/sanitize utilities |
 | `emails/class-ticket-email.php` | `WC_Email` subclass for ticket confirmation |
@@ -562,7 +565,7 @@ A consent job sends only what is still true on the site when it runs (`Audience_
 
 **Inbound opt-outs** — `POST /wp-json/gps-courses/v1/ghl/webhook?key=<secret>` (or header `X-GPS-Key`). The secret (40 chars) is created on the first save of the settings and can be replaced ("Create a new address"). Body (JSON or form): `email` (also `contact.email`, `customData.email`, `contact_email`) and `dnd` true (also `unsubscribed`, `dndSettings.Email.status = active`, `customData.dnd`). Opt-outs only: `Audience_Signup::unsubscribe($email)` with `GHL_Sync::$inbound = true`, so nothing is echoed back to GHL; logged as `inbound_optout`. Honoured whatever the switches say. Key checked with `hash_equals`; 60 calls a minute per IP (429); answers only `{ok: true|false}` (401 on a bad key). GHL setup: workflow trigger "Contact DND" (Email on) / "Contact Unsubscribed" → action Webhook (POST) to the address with custom data `email = {{contact.email}}`, `dnd = true`.
 
-**Settings › GoHighLevel** (`admin.php?page=gps-settings&section=ghl`; option `gps_ghl_settings`: `enabled`, `test_mode`, `cats[profile|purchases|attendance|reviews|carts|seminars|consent]`, `pipeline_id`, `stages[registered|abandoned|purchased|attended|review]`, `secret`; admin-post `gps_ghl_save`, `gps_ghl_retry`, `gps_ghl_retry_failed`): header switches, Connections (from `Integrations_Health::last()` + Check now, which returns here via `gps_back=ghl`), What GPS sends, Pipeline (live pipelines; JS refills the stages when the pipeline changes), Opt-outs made in GoHighLevel (address + Copy + setup steps), Activity (last 50, status filter, counts waiting / sent today / failed, "Retry now" per row, "Retry all failed"). Assets `assets/css/admin-ghl.css`, `assets/js/admin-ghl.js`.
+**Settings › GoHighLevel** (`admin.php?page=gps-settings&section=ghl`; option `gps_ghl_settings`: `enabled`, `test_mode`, `cats[profile|purchases|attendance|reviews|carts|seminars|consent]`, `pipeline_id`, `stages[registered|abandoned|purchased|attended|review]`, `secret`, `nightly_normalize`, `nightly_dnd` (v1.0.21); admin-post `gps_ghl_save`, `gps_ghl_retry`, `gps_ghl_retry_failed`, `gps_ghl_nightly_run` (v1.0.21)): header switches, Connections (from `Integrations_Health::last()` + Check now, which returns here via `gps_back=ghl`), What GPS sends, Pipeline (live pipelines; JS refills the stages when the pipeline changes), Opt-outs made in GoHighLevel (address + Copy + setup steps), Activity (last 50, status filter, counts waiting / sent today / failed, "Retry now" per row, "Retry all failed"). Assets `assets/css/admin-ghl.css`, `assets/js/admin-ghl.js`.
 
 **Integrations health** — while sending is on, `GHL_Sync::health_check()` adds `ghl_sync` through `gpsc_integrations_health_checks`: down when a job failed in the last 24 hours, so the `integrations_alert` email and the GPS-screens notice cover the sync too.
 
@@ -604,6 +607,55 @@ The third-party **LeadConnector** plugin (GoHighLevel, 4.0.6) loses its OAuth co
 **Admin** — Tools › **Not found (404)** (`admin.php?page=gps-404-log`, `manage_options`, `#gps-settings.gps-tools` look): totals, filter People / Bots / All, addresses grouped by path and sorted by hits (top 200) with hits, last seen, top referrer (the referrer with most hits), **Copy address** and **Create redirect** (opens Yoast Premium › Redirects, `admin.php?page=wpseo_redirects`, when Yoast Premium is active — Yoast has no documented prefill parameter, so the address is copied and pasted as the Old URL). **Clear** = admin-post `gps_404_clear` (nonce + `manage_options`).
 
 **Test live** — open any missing address (e.g. `/this-does-not-exist/`): the GPS 404 page shows inside the site header/footer; DevTools › Network shows status 404 and the page source has Yoast's `noindex`; search for "implant" lands on the site search results. Then Tools › Not found (404) lists the address under People. Settings › Website pages › 404 page = Theme brings back the theme's 404.
+
+---
+
+## Meta descriptions & GoHighLevel nightly maintenance (v1.0.21)
+
+### Meta descriptions (Yoast SEO)
+
+`Meta_Descriptions` ([class-meta-descriptions.php](includes/class-meta-descriptions.php)) hooks `wpseo_metadesc` and `wpseo_opengraph_desc` at priority **99**, after Yoast and the plugin's own page filters (`Course_Page`, `Seminar_Page`, `Topic_Pages` at 20; `Shop_Cart` at 10). It only filters what Yoast prints, so nothing is output twice.
+
+- **A description is already set** (Yoast field, Yoast template, or a GPS filter) → kept. When it is longer than **160** characters (filter **`gpsc_metadesc_max`**) it is cut at a word boundary to ≤ 158 characters + "…", with dangling punctuation removed. This covers manual Yoast values (the Monthly Seminars product's 165-character description becomes 157) and plugin-built ones (e.g. `Course_Page`'s 30-word tagline).
+- **No description** → one is built (≤ **155** characters, word boundary, "…"):
+  - **Faculty profiles** (`is_singular('gps_speaker')`, `/team/<slug>/`): `full` name + credential — tagline (else headline, else `_gps_company`) + the first sentence of the bio ("Dr." / "A." / "D.D.S." do not end a sentence). Data from `About_Page::speaker()`.
+  - **Terms & Privacy** (`Legal_Page::page_id()`, either template): a fixed summary of GPS Dental Training LLC's terms and privacy policy (no phone number); filter **`gpsc_legal_metadesc`**.
+  - **Course catalog** (`/courses/`, `is_post_type_archive('gps_event')`): a fixed summary.
+  - **Any other singular page / post / product**: the manual excerpt (≥ 50 chars), else the first paragraph of ≥ 50 characters of its text — Elementor pages: `text-editor`, `icon-box`, `image-box`, `testimonial` widget text from `_elementor_data`; others: `post_content`. Shortcodes, block comments, headings, scripts, forms and tables are removed; shorter paragraphs are skipped; no paragraph → nothing.
+  - Filter **`gpsc_metadesc_fallback`** (`$text`, `$context` = `speaker | legal | catalog | content`) changes it or disables it (return `''`).
+- **og:description** is only filled with the built text when Yoast has none; a set one (including Yoast's own auto-generated one) is never changed or capped.
+
+Live check before 1.0.21 (28 Oct 2026): no `<meta name="description">` on `/referrals/`, `/privacy-policy-terms-and-conditions/`, `/team/carlos-castro/`, `/team/alessandro-cucchiaro/`, `/team/david-li/` and `/courses/`; `/product/gps-monthly-seminars/` had 165 characters.
+
+**Test live** — after deploy and a FlyingPress purge, view source of the pages above: each has one `<meta name="description">` (≤ 160 characters; the seminar product ends with "…"); `/about-us/` and `/contact/` keep their own.
+
+### GoHighLevel nightly maintenance
+
+`GHL_Nightly` ([class-ghl-nightly.php](includes/class-ghl-nightly.php)) — daily WP-Cron **`gpsc_ghl_nightly`** (03:30 site time, scheduled on `init` only when missing, cleared on deactivation). It does nothing while "Send to GoHighLevel" is off. Lock transient `gpsc_ghl_nightly_lock` (15 min) stops two runs at once. Every API call takes from the sync's shared request budget (`GHL_Sync::rate_take()`, 80 per 10 s); a **429** waits for Retry-After (2–10 s) and is tried again twice; a run stops after **150 s** (filter `gpsc_ghl_nightly_time_budget`) and continues the next night.
+
+**a) Tag cleanup** (switch `nightly_normalize`, default on) — legacy tags that old GHL workflows still add are replaced: the new tag is added (`POST /contacts/{id}/tags`), then the old one removed (`DELETE /contacts/{id}/tags`, JSON body `{tags}`); a failed add keeps the old tag. Map `GHL_Nightly::TAG_MAP`, filter **`gpsc_ghl_tag_map`**:
+
+| Legacy tag | Current tag |
+|---|---|
+| `fb lead form paid` | `source:facebook-lead-form` |
+| `monthly seminars` | `interest:monthly-seminars` |
+| `prf-email-interested`, `prf intereted email 2` | `interest:prf` |
+| `interacted_wit_ai_assistant` | `engagement:gia-chat` |
+| `immediate implants`, `immediate implant 2026` | `interest:immediate-implant` |
+| `ig_requested_info` | `source:instagram-dm` |
+| `pre-attendee-aaid2024` | `event:aaid-2024-registered` |
+| `aaid 2024` | `event:aaid-2024` |
+| `aaid2024-qr-scanned`, `aaid2024-flyer-full-arch-qr-scanned`, `aaid2024-flyer-monthly-seminars-qr-scanned` | `event:aaid-2024-qr` |
+| `hinman 2025 leads on site` | `event:hinman-2025` |
+| `augusta_feb_25_atendee` | `event:augusta-2025-02` |
+
+Contacts are found with `POST /contacts/search` `{locationId, pageLimit: 100, page, filters: [{field: "tags", operator: "contains", value: <old>}]}` — verified read-only on 28 Oct 2026: `contains` on `tags` matches the **exact** tag (case-sensitive; `aaid-2024` does not match `event:aaid-2024`); the tag is still checked again on the contact's own list. All matching contacts are read first (stable pages), at most **300** per run (filter `gpsc_ghl_normalize_batch`). The GHL WooCommerce-integration tags (`customer`, `new_user`, `abandoned_cart`, `subscriber`, `administrator`) are never added or removed — map entries that touch them are dropped. Test mode / test contacts follow the job rule (`GHL_Guard::is_test_email()`). One Activity row per run that changed something or failed: event **`normalize`** ("Tag cleanup · Nightly tag cleanup"), summary "N contacts +new… −old… (· more next run)".
+
+**b) DND check** (switch `nightly_dnd`, default on) — opt-outs made in GoHighLevel come to the site without a GHL workflow. Two searches, both with `{field: "dateUpdated", operator: "range", value: {gte, lte}}` (ISO 8601 UTC): `{field: "dndSettings.Email.status", operator: "eq", value: "active"}` (Email DND) and `{field: "dnd", operator: "eq", value: true}` (DND on every channel) — both verified read-only (7 and 2 contacts on 28 Oct 2026; the range filter narrows them correctly). Each contact is checked again client-side (`GHL_Nightly::is_opted_out()`; a contact lacking `dndSettings` in the answer is read with `GET /contacts/{id}`). Every email not already unsubscribed is recorded with **`GHL_Sync::record_inbound_optout()`** — the same code as the inbound webhook (`GHL_Sync::$inbound = true` + `Audience_Signup::unsubscribe()`, so nothing is queued back; an `inbound_optout` Activity row "Unsubscribed in GoHighLevel (nightly check)"). Opt-outs are always honoured (test emails and Test mode too). Watermark: option `gps_ghl_nightly['watermark']` = start of the last successful check; the next one looks back from it minus **2 h**; the first looks back **26 h**. A failed search keeps the watermark and logs a failed `inbound_optout` row "Nightly DND check".
+
+**State** — option `gps_ghl_nightly` (not autoloaded): `last_run`, `last_ts`, `manual`, `normalized`, `optouts` (null = job off), `checked`, `more`, `errors[]`, `watermark`. `GHL_Nightly::status_text()` → "Nightly: last run …, normalized N, opt-outs N." is shown on the **Nightly maintenance** card (Settings › GoHighLevel, inside the settings form: two switches + **Run now** = admin-post `gps_ghl_nightly_run`, nonce + `manage_options`) and appended to the `ghl_sync` Integrations-health detail. Report rows (`normalize`, `inbound_optout`) are not jobs: `GHL_Sync::is_job_event()` keeps them out of Retry now / Retry all failed (a failed one still counts in the failed total and the health check for 24 h).
+
+**Test live** — Settings › GoHighLevel (sending on): the Nightly maintenance card shows both switches ticked; **Run now** → notice "Nightly maintenance ran…", the card shows "Nightly: last run …, normalized N, opt-outs N."; Activity lists a "Tag cleanup" row if legacy tags existed and one "From GoHighLevel · Unsubscribed in GoHighLevel (nightly check)" row per new opt-out. To check end to end: add `monthly seminars` to a test contact in GHL → Run now (Test mode on, or with a non-test contact) → it now has `interest:monthly-seminars` only. Tools › Cron (WP Crontrol) lists `gpsc_ghl_nightly` daily.
 
 ---
 
@@ -709,6 +761,7 @@ do_action('gps_interest_list_joined',     $id, $event_id, $email, $user_id);
 | `gpsc_404_prune` | Daily | `class-not-found-log.php` | 404 log: drops rows not seen for 90 days, keeps the 2,000 most recent |
 | `gpsc_lc_keepalive` | Twice daily | `class-lc-keepalive.php` | Refreshes LeadConnector's OAuth tokens when our last refresh is older than 10 h |
 | `gpsc_lc_keepalive_retry` | One-shot, +1 h | `class-lc-keepalive.php` | Retry after a temporary refresh failure (no answer, 408, 429, 5xx) |
+| `gpsc_ghl_nightly` | Daily 03:30 site time | `class-ghl-nightly.php` | v1.0.21 — GoHighLevel nightly maintenance while sending is on: legacy tag cleanup (≤ 300 contacts) and Email DND → site opt-outs since the watermark. Cleared on deactivation |
 | `gpsc_ghl_prune` | Hourly | `class-ghl-sync.php` | Deletes GoHighLevel sync activity older than 60 days; re-schedules waiting jobs whose run was lost |
 | `gpsc_ghl_job` | Action Scheduler (group `gps-ghl`) | `class-ghl-sync.php` | Runs one GoHighLevel sync job (async; retries scheduled with backoff). Unscheduled on deactivation; the rows stay queued and `gpsc_ghl_prune` schedules them again after reactivation |
 
@@ -797,7 +850,11 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.20 (current)
+### 1.0.21 (current)
+- **Meta description fallbacks** — `Meta_Descriptions` (`wpseo_metadesc` / `wpseo_opengraph_desc`, priority 99) fills in pages with no description: faculty profiles (name, credential — tagline. first bio sentence), Terms & Privacy (fixed summary), /courses/ (fixed summary), any other singular page (manual excerpt or first 50+ character paragraph, Elementor text widgets included), all ≤ 155 characters; descriptions longer than 160 (filter `gpsc_metadesc_max`) are cut at a word boundary to ≤ 158 + "…" (the Monthly Seminars product). Set descriptions and set og:descriptions are never replaced. Filters `gpsc_metadesc_fallback`, `gpsc_legal_metadesc`. See [Meta descriptions](#meta-descriptions--gohighlevel-nightly-maintenance-v1021).
+- **GoHighLevel nightly maintenance** — `GHL_Nightly`, daily cron `gpsc_ghl_nightly` (sending on only): legacy tag cleanup (15 old → current tags, ≤ 300 contacts a night, integration tags never touched; filters `gpsc_ghl_tag_map`, `gpsc_ghl_normalize_batch`) and DND check (Email DND or all-DND contacts updated since the watermark − 2 h → site opt-out through the new shared `GHL_Sync::record_inbound_optout()`, no echo back). Switches `nightly_normalize` / `nightly_dnd` (default on) and **Run now** on a new Settings › GoHighLevel card; Activity rows `normalize` / `inbound_optout`; option `gps_ghl_nightly`; "Nightly: last run…" in the `ghl_sync` health detail. `GHL_Sync::rate_take()` is now public; `GHL_Sync::is_job_event()` keeps report rows out of Retry.
+
+### 1.0.20
 - **Branded 404 page** — `Not_Found_Page` serves `templates/page-404.php` for every front-end 404 inside the theme header/footer (real 404 status and Yoast noindex kept): search (site search), All courses / Home / Contact us, the next 3 upcoming courses from `gpsc_catalog()` as catalog cards (hidden when none), topic chips from `Topic_Pages::published()` (study club hidden while the seminars are hidden), GIA mention and the public contact email. Switch Settings › Website pages › 404 page (`gps_404_template`, GPS design by default), preview `?gps_404_template=1`.
 - **Not found (404) log** — new table `wp_gps_404_log` (upsert per path + referrer + bot/human), daily cron `gpsc_404_prune` (90 days / 2,000 rows), Tools › Not found (404) with People / Bots filter, top referrer, Copy address, Create redirect (Yoast Premium › Redirects) and Clear. See [404 page & not-found log](#404-page--not-found-log-v1020).
 
