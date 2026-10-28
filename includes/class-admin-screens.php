@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) exit;
  */
 class Admin_Screens {
 
-    const TOOL_PAGES = ['gps-orders-diagnostic', 'gps-registration-guard', 'gps-error-log', 'gps-debug'];
+    const TOOL_PAGES = ['gps-orders-diagnostic', 'gps-registration-guard', 'gps-error-log', 'gps-404-log', 'gps-debug'];
     const TAXONOMIES = ['gps_event_category', 'gps_event_tag', 'gps_course_program'];
 
     public static function init() {

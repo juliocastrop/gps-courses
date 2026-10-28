@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.19** |
+| Version | **1.0.20** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -34,6 +34,7 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 8e. [GoHighLevel guard & integrations health (v1.0.17)](#gohighlevel-guard--integrations-health-v1017)
 8f. [GoHighLevel direct sync (v1.0.18)](#gohighlevel-direct-sync-v1018)
 8g. [LeadConnector keep-alive (v1.0.19)](#leadconnector-keep-alive-v1019)
+8h. [404 page & not-found log (v1.0.20)](#404-page--not-found-log-v1020)
 9. [Settings & Options](#settings--options)
 10. [REST API](#rest-api)
 11. [AJAX Endpoints](#ajax-endpoints)
@@ -269,6 +270,8 @@ Linked entities via post meta.
 | `class-debug-helper.php` | Diagnostic admin tools |
 | **`class-ghl-guard.php`** | **v1.0.17** — `GHL_Guard`: vetoes GoHighLevel WooCommerce webhooks for test orders / customers and unpublished products |
 | **`class-integrations-health.php`** | **v1.0.17** — `Integrations_Health`: daily LeadConnector + GHL webhooks check, `integrations_alert` email, status card on Orders Diagnostic |
+| **`class-not-found-page.php`** | **v1.0.20** — `Not_Found_Page`: branded 404 page (`templates/page-404.php`, `assets/css/gps-404.css`) inside the theme; switch Settings › Website pages › 404 page |
+| **`class-not-found-log.php`** | **v1.0.20** — `Not_Found_Log`: records front-end 404s in `wp_gps_404_log`, daily prune, Tools › Not found (404) |
 | **`class-lc-keepalive.php`** | **v1.0.19** — `LC_Keepalive`: refreshes the LeadConnector plugin's OAuth tokens twice a day (its own refresh is broken), diagnostics on the status cards |
 | `helpers.php` | Date/format/sanitize utilities |
 | `emails/class-ticket-email.php` | `WC_Email` subclass for ticket confirmation |
@@ -589,6 +592,21 @@ The third-party **LeadConnector** plugin (GoHighLevel, 4.0.6) loses its OAuth co
 
 ---
 
+## 404 page & not-found log (v1.0.20)
+
+**Page** — `Not_Found_Page` ([class-not-found-page.php](includes/class-not-found-page.php)) serves [templates/page-404.php](templates/page-404.php) through `template_include` (priority 99, after Elementor Pro's theme builder) whenever `is_404()` on the front end, inside the theme (`get_header()` / `get_footer()`: the Elementor Pro header and footer). Styles: `gps-catalog.css` (hero with the transparent-header offset, tokens, course cards) + [gps-404.css](assets/css/gps-404.css); body class `gps-404-page`. The status stays the real 404 sent by WordPress (`handle_404`), so Yoast keeps its noindex; no cache rules are added (FlyingPress does not cache 404 responses).
+- **Content** — navy hero (eyebrow "Error 404 · Page not found", H1, lead, search form, buttons All courses / Home / Contact us); **Upcoming courses** = the next 3 courses of `gpsc_catalog()` with status `open | soon | sold_out`, not yet started (soonest first), drawn with `Course_Catalog::render_card()` (the /courses/ card; image from the featured image, excerpt left out) — the section is hidden when there are none; **Explore by topic** = `Topic_Pages::published()` (the study-club topic is already left out while `Seminars::is_public()` is false) plus an "All topics" chip for the hub; "Still lost?" line with GIA (only while GIA is active, `WCRP_VERSION`) and `Course_Page::contact_email()` (Settings › Business details). Filter `gpsc_404_page_data`.
+- **Search** — the form submits `s` to the site search (`home_url('/')`). `/courses/` has no search parameter, and `?s=…&post_type=gps_event` makes WordPress treat the request as the gps_event archive, so `Course_Catalog` renders the full catalog and ignores the words. The plain site search (Hello Elementor search results) finds courses, topic pages and products.
+- **Switch** — option `gps_404_template` (`gps` default | `theme`), Settings › Website pages › "404 page" (group `gps_site_pages_settings`); administrators preview any missing address with `?gps_404_template=1` / `=0` (the preview link uses `/gps-page-not-found-preview/`). Filter `gpsc_404_page_template`.
+
+**Log** — `Not_Found_Log` ([class-not-found-log.php](includes/class-not-found-log.php)) records on `template_redirect` (priority 99, after `redirect_canonical` and redirect plugins) every front-end 404 into **`wp_gps_404_log`**: `hash` CHAR(32) UNIQUE = md5(path, referrer, bot flag), `path` (REQUEST_URI path + query, 300 bytes, UTF-8 safe), `referrer` (host + path), `is_bot`, `hits`, `first_seen`, `last_seen` (site time). One prepared `INSERT … ON DUPLICATE KEY UPDATE hits = hits + 1, last_seen = …`, with DB errors suppressed (a missing table never breaks the page). Not recorded: admin, AJAX, cron, REST, XML-RPC, WP-CLI, non GET/HEAD requests, the Settings preview, and static files (`.js .mjs .css .map .png .jpg .jpeg .gif .svg .webp .avif .ico .bmp .woff .woff2 .ttf .otf .eot`; `.xml` is recorded); filter `gpsc_404_log_skip`. Bots = empty user agent or crawler / monitor / script / scanner signatures (`Not_Found_Log::BOT_RE`). Daily cron **`gpsc_404_prune`** deletes rows not seen for 90 days, then keeps the 2,000 most recently seen. Table created by `Activator::activate()` and `migrate_404_table()` on update.
+
+**Admin** — Tools › **Not found (404)** (`admin.php?page=gps-404-log`, `manage_options`, `#gps-settings.gps-tools` look): totals, filter People / Bots / All, addresses grouped by path and sorted by hits (top 200) with hits, last seen, top referrer (the referrer with most hits), **Copy address** and **Create redirect** (opens Yoast Premium › Redirects, `admin.php?page=wpseo_redirects`, when Yoast Premium is active — Yoast has no documented prefill parameter, so the address is copied and pasted as the Old URL). **Clear** = admin-post `gps_404_clear` (nonce + `manage_options`).
+
+**Test live** — open any missing address (e.g. `/this-does-not-exist/`): the GPS 404 page shows inside the site header/footer; DevTools › Network shows status 404 and the page source has Yoast's `noindex`; search for "implant" lands on the site search results. Then Tools › Not found (404) lists the address under People. Settings › Website pages › 404 page = Theme brings back the theme's 404.
+
+---
+
 ## Settings & Options
 
 Registered in [class-settings.php](includes/class-settings.php).
@@ -688,6 +706,7 @@ do_action('gps_interest_list_joined',     $id, $event_id, $email, $user_id);
 | `gps_qr_geo_lookup` | One-shot per IP | `class-qr-tracker.php` | Async ip-api.com lookup, transient-cached |
 | `gpsc_reviews_digest` | Daily | `class-reviews.php` | Course reviews digest (only when the digest setting is on) |
 | `gpsc_integrations_health` | Daily | `class-integrations-health.php` | GoHighLevel connections check; `integrations_alert` email on down / reminder / recovered |
+| `gpsc_404_prune` | Daily | `class-not-found-log.php` | 404 log: drops rows not seen for 90 days, keeps the 2,000 most recent |
 | `gpsc_lc_keepalive` | Twice daily | `class-lc-keepalive.php` | Refreshes LeadConnector's OAuth tokens when our last refresh is older than 10 h |
 | `gpsc_lc_keepalive_retry` | One-shot, +1 h | `class-lc-keepalive.php` | Retry after a temporary refresh failure (no answer, 408, 429, 5xx) |
 | `gpsc_ghl_prune` | Hourly | `class-ghl-sync.php` | Deletes GoHighLevel sync activity older than 60 days; re-schedules waiting jobs whose run was lost |
@@ -711,6 +730,7 @@ Parent slug: **`gps-dashboard`** (capability: `manage_options`).
 - Purchased Tickets
 - **QR Analytics** (v1.0.5)
 - **Course reviews** (v1.0.16, `gps-reviews`, Courses hub › Reviews)
+- **Not found (404)** (v1.0.20, `gps-404-log`, Tools hub)
 - Debug Tools
 
 ---
@@ -777,7 +797,11 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.19 (current)
+### 1.0.20 (current)
+- **Branded 404 page** — `Not_Found_Page` serves `templates/page-404.php` for every front-end 404 inside the theme header/footer (real 404 status and Yoast noindex kept): search (site search), All courses / Home / Contact us, the next 3 upcoming courses from `gpsc_catalog()` as catalog cards (hidden when none), topic chips from `Topic_Pages::published()` (study club hidden while the seminars are hidden), GIA mention and the public contact email. Switch Settings › Website pages › 404 page (`gps_404_template`, GPS design by default), preview `?gps_404_template=1`.
+- **Not found (404) log** — new table `wp_gps_404_log` (upsert per path + referrer + bot/human), daily cron `gpsc_404_prune` (90 days / 2,000 rows), Tools › Not found (404) with People / Bots filter, top referrer, Copy address, Create redirect (Yoast Premium › Redirects) and Clear. See [404 page & not-found log](#404-page--not-found-log-v1020).
+
+### 1.0.19
 - **LeadConnector keep-alive** — `LC_Keepalive` refreshes the LeadConnector plugin's OAuth tokens twice a day (cron `gpsc_lc_keepalive`, when the last refresh is older than 10 h; retry after an hour on temporary failures) with LeadConnector's own refresh request, under a MySQL named lock, saving only the two token keys (encrypted with LeadConnector's class) and only on a valid answer, never over a token LeadConnector changed meanwhile. Options `gps_lc_keepalive` (diagnostics) and `gps_lc_keepalive_settings` (`enabled`, `alerts` email | notice); "Refresh LeadConnector now" and the settings on Settings › GoHighLevel › Connections; status line on both connection cards; "Notice only" keeps LeadConnector out of the `integrations_alert` email. See [LeadConnector keep-alive](#leadconnector-keep-alive-v1019).
 
 ### 1.0.18

@@ -419,6 +419,22 @@ class Activator {
             KEY opportunity_id (opportunity_id)
         ) $charset;";
 
+        // Tools › Not found (404): one row per address + referrer + visitor class (1.0.20)
+        $not_found_log = "CREATE TABLE {$wpdb->prefix}gps_404_log (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            hash CHAR(32) NOT NULL DEFAULT '',
+            path VARCHAR(300) NOT NULL DEFAULT '',
+            referrer VARCHAR(300) NOT NULL DEFAULT '',
+            is_bot TINYINT(1) UNSIGNED NOT NULL DEFAULT 0,
+            hits INT(10) UNSIGNED NOT NULL DEFAULT 1,
+            first_seen DATETIME DEFAULT NULL,
+            last_seen DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY hash (hash),
+            KEY path (path(191)),
+            KEY last_seen (last_seen)
+        ) $charset;";
+
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
 
         // Create all tables silently
@@ -442,6 +458,7 @@ class Activator {
         dbDelta($review_requests);
         dbDelta($ghl_log);
         dbDelta($ghl_opportunities);
+        dbDelta($not_found_log);
 
         // Permalinks: only when WordPress has its rewrite object. A table repair can
         // run at plugins_loaded (version check), before $wp_rewrite exists: registering
@@ -511,6 +528,9 @@ class Activator {
 
             // GoHighLevel direct sync: activity log and opportunities (1.0.18)
             self::migrate_ghl_tables();
+
+            // Not found (404) log (1.0.20)
+            self::migrate_404_table();
 
             // CE credits with decimals; several seminar/session certificates per user
             self::migrate_ledger_decimal_credits();
@@ -615,6 +635,19 @@ class Activator {
                 self::activate();
                 return;
             }
+        }
+    }
+
+    /**
+     * Ensure the 404 log table exists on existing installs (1.0.20).
+     * activate() runs dbDelta for every table, which only adds what is missing.
+     */
+    public static function migrate_404_table() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'gps_404_log';
+        if ($wpdb->get_var("SHOW TABLES LIKE '$table'") !== $table) {
+            error_log('GPS Courses: Creating the 404 log table...');
+            self::activate();
         }
     }
 
@@ -792,6 +825,7 @@ class Activator {
         self::migrate_qr_tables();
         self::migrate_review_tables();
         self::migrate_ghl_tables();
+        self::migrate_404_table();
         return true;
     }
 
@@ -866,8 +900,8 @@ class Activator {
     }
 
     public static function deactivate() {
-        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning, LeadConnector keep-alive)
-        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job', 'gpsc_lc_keepalive', 'gpsc_lc_keepalive_retry'] as $hook) {
+        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning, LeadConnector keep-alive, 404 log pruning)
+        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job', 'gpsc_lc_keepalive', 'gpsc_lc_keepalive_retry', 'gpsc_404_prune'] as $hook) {
             if (function_exists('wp_unschedule_hook')) {
                 wp_unschedule_hook($hook);
             } else {

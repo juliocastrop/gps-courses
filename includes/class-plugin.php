@@ -89,6 +89,8 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-page-faqs.php';
         require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-legal-page.php';
+        require_once GPSC_PATH . 'includes/class-not-found-page.php';
+        require_once GPSC_PATH . 'includes/class-not-found-log.php';
         require_once GPSC_PATH . 'includes/class-account-tabs.php';
         // Course reviews: data, the /review/<token>/ page, admin screen and settings
         require_once GPSC_PATH . 'includes/class-reviews.php';
@@ -196,6 +198,8 @@ class Plugin {
         Page_Faqs::init(); // Questions & answers on Home (GPS FAQ widget), About and Contact
         AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Legal_Page::init(); // Terms & Privacy page in the GPS design (+ the GIA privacy section)
+        Not_Found_Page::init(); // Branded 404 page inside the theme (Settings › Website pages › 404 page)
+        Not_Found_Log::init();  // Tools › Not found (404): every front-end 404, for redirects
         Account_Tabs::init(); // My Account: My Courses, Monthly Seminars, CE Credits & Certificates
         Reviews::init();       // Course reviews: requests on certificate sent, course page section, schema, featured shortcode
         Review_Page::init();   // /review/<token>/: the signed review form (no login needed)

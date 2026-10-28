@@ -17,7 +17,8 @@ if (!defined('ABSPATH')) exit;
  *   notifications    gps_notification_settings   gps_notification_emails (here)
  *   test-orders      gps_test_order_settings     gps_test_order_patterns (Test_Orders)
  *   pages            gps_site_pages_settings     template switches (Course_Page, Seminar_Page,
- *                                                About_Page, Contact_Page, Account_Tabs)
+ *                                                About_Page, Contact_Page, Legal_Page,
+ *                                                Not_Found_Page, Account_Tabs)
  *   course-defaults  gps_course_page_settings    refund policy, FAQs, sponsors (Course_Page)
  *   seminars         gps_seminar_visibility_settings  gps_seminars_public (Seminar_Visibility)
  *                    gps_seminar_page_settings   moderator, topics, FAQs (Seminar_Page)
@@ -547,6 +548,16 @@ class Settings {
                 'desc'    => __('The privacy policy page (WordPress Settings › Privacy). Its legal text stays editable where it is today; the GPS design splits it into sections with a table of contents and adds the "Our AI assistant (GIA)" section from the GIA settings.', 'gps-courses'),
                 'choices' => ['elementor' => __('Elementor', 'gps-courses'), 'gps' => $gps],
                 'preview' => $legal ? add_query_arg(Legal_Page::QUERY_ARG, '1', get_permalink($legal)) : '',
+            ];
+        }
+        if (class_exists(__NAMESPACE__ . '\\Not_Found_Page')) {
+            $rows['not_found'] = [
+                'option'  => Not_Found_Page::OPT_TEMPLATE,
+                'value'   => Not_Found_Page::site_mode(),
+                'label'   => __('404 page', 'gps-courses'),
+                'desc'    => __('Every address that does not exist ("page not found"), inside the site header and footer: search, the next upcoming courses, the topic pages and the contact email. It keeps the real 404 status, so search engines do not index it. Missing addresses are listed in Tools › Not found (404).', 'gps-courses'),
+                'choices' => ['theme' => __('Theme', 'gps-courses'), 'gps' => $gps],
+                'preview' => Not_Found_Page::preview_url(),
             ];
         }
         if (class_exists(__NAMESPACE__ . '\\Account_Tabs')) {
