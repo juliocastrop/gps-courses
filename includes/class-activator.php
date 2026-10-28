@@ -866,8 +866,8 @@ class Activator {
     }
 
     public static function deactivate() {
-        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning)
-        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job'] as $hook) {
+        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning, LeadConnector keep-alive)
+        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job', 'gpsc_lc_keepalive', 'gpsc_lc_keepalive_retry'] as $hook) {
             if (function_exists('wp_unschedule_hook')) {
                 wp_unschedule_hook($hook);
             } else {

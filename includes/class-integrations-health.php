@@ -132,6 +132,11 @@ class Integrations_Health {
                 wp_set_current_user($admin);
                 $switched = true;
             }
+            // Keep-alive first (when due): a fresh token means LeadConnector does not
+            // reach its own refresh-on-401 during the test call
+            if (class_exists(__NAMESPACE__ . '\\LC_Keepalive')) {
+                LC_Keepalive::maybe_refresh(false);
+            }
             list($status, $data) = self::lc_auth_state();
             // An expired OAuth access token (it lasts about a day): LeadConnector
             // refreshes it during the call but retries with the old one and
@@ -387,6 +392,12 @@ class Integrations_Health {
         $stored   = ['checked_at' => current_time('mysql'), 'checks' => $result['checks']];
         update_option(self::OPT, $stored, false);
 
+        // Settings › GoHighLevel › "LeadConnector alerts: Notice only": state and notice stay, no email
+        if (class_exists(__NAMESPACE__ . '\\LC_Keepalive') && !LC_Keepalive::alerts_by_email()) {
+            foreach (['down', 'reminder', 'recovered'] as $list) {
+                $result[$list] = array_values(array_diff($result[$list], ['leadconnector']));
+            }
+        }
         if ($result['down'] || $result['reminder'] || $result['recovered']) {
             try {
                 $parts = self::email_parts($result);
@@ -602,7 +613,7 @@ class Integrations_Health {
                             <th scope="col"><?php esc_html_e('Detail', 'gps-courses'); ?></th>
                         </tr></thead>
                         <tbody>
-                        <?php foreach ($last['checks'] as $c) :
+                        <?php foreach ($last['checks'] as $key => $c) :
                             $status = isset($c['status'], $pills[$c['status']]) ? $c['status'] : 'unknown'; ?>
                             <tr>
                                 <td><span class="gps-tl-strong"><?php echo esc_html(isset($c['label']) ? $c['label'] : ''); ?></span></td>
@@ -614,6 +625,10 @@ class Integrations_Health {
                                     <?php endif; ?>
                                     <?php if ('down' === $status && !empty($c['fix'])) : ?>
                                         <div class="gps-tl-sub"><strong><?php esc_html_e('How to fix:', 'gps-courses'); ?></strong> <?php echo esc_html($c['fix']); ?></div>
+                                    <?php endif; ?>
+                                    <?php $keepalive = 'leadconnector' === $key && class_exists(__NAMESPACE__ . '\\LC_Keepalive') ? LC_Keepalive::status_line() : null;
+                                    if ($keepalive) : ?>
+                                        <div class="gps-tl-sub"><?php echo esc_html($keepalive['text']); ?></div>
                                     <?php endif; ?>
                                 </td>
                             </tr>

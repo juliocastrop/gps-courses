@@ -35,6 +35,7 @@ class Plugin {
         // GoHighLevel: keep test data out of the WooCommerce webhooks, daily connection check
         require_once GPSC_PATH . 'includes/class-ghl-guard.php';
         require_once GPSC_PATH . 'includes/class-integrations-health.php';
+        require_once GPSC_PATH . 'includes/class-lc-keepalive.php';
         // GoHighLevel direct sync: API client, event queue, Settings › GoHighLevel
         require_once GPSC_PATH . 'includes/class-ghl-client.php';
         require_once GPSC_PATH . 'includes/class-ghl-sync.php';
@@ -142,6 +143,7 @@ class Plugin {
         Test_Orders::init();
         GHL_Guard::init();           // GHL webhooks: no test orders / customers, no unpublished products
         Integrations_Health::init(); // daily LeadConnector + webhooks check, integrations_alert email
+        LC_Keepalive::init();        // refreshes LeadConnector's OAuth tokens twice a day so its connection does not expire
         GHL_Sync::init();            // site events → queued GoHighLevel updates (Action Scheduler), inbound opt-out webhook
         GHL_Admin::init();           // Settings › GoHighLevel, course editor "GoHighLevel course tag"
         Report_Data::init();

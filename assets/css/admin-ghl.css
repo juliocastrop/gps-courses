@@ -51,6 +51,14 @@
 #gps-settings .gps-ghl-conn__top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 #gps-settings .gps-ghl-conn__top strong { font-size: 14.5px; color: var(--st-text); }
 #gps-settings .gps-ghl-conn__detail { font-size: 13px; color: var(--st-text-2); overflow-wrap: anywhere; }
+#gps-settings .gps-ghl-conn__keepalive { font-weight: 600; }
+#gps-settings .gps-ghl-conn__keepalive.is-ok { color: var(--st-good); }
+#gps-settings .gps-ghl-conn__keepalive.is-bad { color: var(--st-bad); }
+#gps-settings .gps-ghl-conn__keepalive.is-info { color: var(--st-muted); }
+/* LeadConnector keep-alive controls */
+#gps-settings .gps-ghl-lc { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--st-line-soft); }
+#gps-settings .gps-ghl-lc__msg { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--st-text-2); }
+#gps-settings .gps-ghl-lc select { min-height: 38px; }
 
 /* What GPS sends + Pipeline */
 #gps-settings .gps-ghl-form { display: flex; flex-direction: column; gap: 18px; margin: 0; }
