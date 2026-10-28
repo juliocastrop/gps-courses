@@ -37,6 +37,22 @@ class Meta_Descriptions {
     public static function init() {
         add_filter('wpseo_metadesc', [__CLASS__, 'metadesc'], 99);
         add_filter('wpseo_opengraph_desc', [__CLASS__, 'og_desc'], 99);
+        // Hello Elementor prints its own <meta name="description"> from the excerpt: with Yoast active that is a duplicate tag.
+        add_action('after_setup_theme', function () {
+            if (defined('WPSEO_VERSION')) {
+                add_filter('hello_elementor_description_meta_tag', '__return_false');
+            }
+        }, 20);
+    }
+
+    /**
+     * Fixed descriptions for pages with no usable text of their own (form-only pages),
+     * by page slug. Filter gpsc_metadesc_pages.
+     */
+    protected static function page_descriptions() {
+        return (array) apply_filters('gpsc_metadesc_pages', [
+            'referrals' => __('Referral form for dentists: refer a patient to Dr. Carlos Castro and the Georgia Prosthodontics team in Duluth, Georgia.', 'gps-courses'),
+        ]);
     }
 
     /* ============================================================
@@ -96,7 +112,13 @@ class Meta_Descriptions {
                 $text    = self::catalog_description();
             } elseif (is_singular()) {
                 $context = 'content';
-                $text    = self::content_description((int) get_queried_object_id());
+                $obj     = get_queried_object();
+                $pages   = self::page_descriptions();
+                if (is_page() && $obj && isset($obj->post_name, $pages[$obj->post_name])) {
+                    $text = (string) $pages[$obj->post_name];
+                } else {
+                    $text = self::content_description((int) get_queried_object_id());
+                }
             }
         } catch (\Throwable $e) {
             error_log('GPS Courses: meta description fallback failed: ' . $e->getMessage());
