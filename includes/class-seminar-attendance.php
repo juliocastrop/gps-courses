@@ -165,6 +165,13 @@ class Seminar_Attendance {
                 ];
             }
 
+            // Listeners (GoHighLevel sync) must never break this
+            try {
+                do_action('gps_seminar_session_attended', (int) $attendance_id, (int) $registration_id, (int) $session_id, (int) $registration->user_id, (int) $registration->seminar_id);
+            } catch (\Throwable $e) {
+                error_log('GPS Courses: gps_seminar_session_attended listener failed for attendance ' . (int) $attendance_id . ': ' . $e->getMessage());
+            }
+
             // Update registration counts
             Seminar_Registrations::update_session_counts($registration_id);
 

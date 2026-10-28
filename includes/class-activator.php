@@ -378,6 +378,47 @@ class Activator {
             KEY requested_at (requested_at)
         ) $charset;";
 
+        // GoHighLevel direct sync: the job queue / activity log (one row per update sent
+        // or waiting), and the opportunity kept per contact and course edition (scope 0:
+        // the contact's general website opportunity) so the pipeline only moves forward
+        $ghl_log = "CREATE TABLE {$wpdb->prefix}gps_ghl_log (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            created_at DATETIME DEFAULT NULL,
+            updated_at DATETIME DEFAULT NULL,
+            email VARCHAR(191) NOT NULL DEFAULT '',
+            contact_id VARCHAR(64) DEFAULT '',
+            event VARCHAR(40) NOT NULL DEFAULT '',
+            subject VARCHAR(191) DEFAULT '',
+            args TEXT NULL,
+            dedupe CHAR(32) DEFAULT '',
+            summary VARCHAR(500) DEFAULT '',
+            status VARCHAR(12) NOT NULL DEFAULT 'queued',
+            attempts TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
+            http_code SMALLINT(5) UNSIGNED DEFAULT 0,
+            error VARCHAR(255) DEFAULT '',
+            next_at DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            KEY status_next (status, next_at),
+            KEY dedupe (dedupe),
+            KEY email (email),
+            KEY created_at (created_at)
+        ) $charset;";
+
+        $ghl_opportunities = "CREATE TABLE {$wpdb->prefix}gps_ghl_opportunities (
+            id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            email VARCHAR(191) NOT NULL DEFAULT '',
+            contact_id VARCHAR(64) DEFAULT '',
+            scope BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+            opportunity_id VARCHAR(64) NOT NULL DEFAULT '',
+            stage VARCHAR(20) DEFAULT '',
+            stage_rank TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
+            status VARCHAR(12) NOT NULL DEFAULT 'open',
+            updated_at DATETIME DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY email_scope (email, scope),
+            KEY opportunity_id (opportunity_id)
+        ) $charset;";
+
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
 
         // Create all tables silently
@@ -399,6 +440,8 @@ class Activator {
         dbDelta($announcement_recipients);
         dbDelta($reviews);
         dbDelta($review_requests);
+        dbDelta($ghl_log);
+        dbDelta($ghl_opportunities);
 
         // Permalinks: only when WordPress has its rewrite object. A table repair can
         // run at plugins_loaded (version check), before $wp_rewrite exists: registering
@@ -465,6 +508,9 @@ class Activator {
 
             // Course reviews and review requests (1.0.16)
             self::migrate_review_tables();
+
+            // GoHighLevel direct sync: activity log and opportunities (1.0.18)
+            self::migrate_ghl_tables();
 
             // CE credits with decimals; several seminar/session certificates per user
             self::migrate_ledger_decimal_credits();
@@ -549,6 +595,23 @@ class Activator {
             $table = $wpdb->prefix . $name;
             if ($wpdb->get_var("SHOW TABLES LIKE '$table'") !== $table) {
                 error_log('GPS Courses: Creating course review tables...');
+                self::activate();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Ensure the GoHighLevel sync tables (activity log, opportunities) exist on
+     * existing installs (1.0.18). activate() runs dbDelta for every table,
+     * which only adds what is missing.
+     */
+    public static function migrate_ghl_tables() {
+        global $wpdb;
+        foreach (['gps_ghl_log', 'gps_ghl_opportunities'] as $name) {
+            $table = $wpdb->prefix . $name;
+            if ($wpdb->get_var("SHOW TABLES LIKE '$table'") !== $table) {
+                error_log('GPS Courses: Creating GoHighLevel sync tables...');
                 self::activate();
                 return;
             }
@@ -728,6 +791,7 @@ class Activator {
         self::migrate_session_individual_sales();
         self::migrate_qr_tables();
         self::migrate_review_tables();
+        self::migrate_ghl_tables();
         return true;
     }
 
@@ -802,12 +866,21 @@ class Activator {
     }
 
     public static function deactivate() {
-        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health)
-        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health'] as $hook) {
+        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning)
+        foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job'] as $hook) {
             if (function_exists('wp_unschedule_hook')) {
                 wp_unschedule_hook($hook);
             } else {
                 wp_clear_scheduled_hook($hook);
+            }
+        }
+        // GoHighLevel sync jobs waiting in Action Scheduler: their log rows stay
+        // "queued" and the hourly maintenance schedules them again after reactivation
+        if (function_exists('as_unschedule_all_actions')) {
+            try {
+                as_unschedule_all_actions('gpsc_ghl_job');
+            } catch (\Throwable $e) {
+                error_log('GPS Courses: could not unschedule GoHighLevel jobs: ' . $e->getMessage());
             }
         }
         flush_rewrite_rules();

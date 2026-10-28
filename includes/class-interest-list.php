@@ -168,6 +168,7 @@ class Interest_List {
             ));
             $count_signup();
             $result['id'] = (int) $row->id;
+            self::fire_joined($result['id'], $event_id, $email, $user_id);
             return $result;
         }
 
@@ -193,7 +194,17 @@ class Interest_List {
         }
         $count_signup();
         $result['id'] = (int) $wpdb->insert_id;
+        self::fire_joined($result['id'], $event_id, $email, $user_id);
         return $result;
+    }
+
+    /** gps_interest_list_joined (new sign-up or re-join); a failing listener (GoHighLevel sync) never breaks it. */
+    protected static function fire_joined($id, $event_id, $email, $user_id) {
+        try {
+            do_action('gps_interest_list_joined', (int) $id, (int) $event_id, (string) $email, (int) $user_id);
+        } catch (\Throwable $e) {
+            error_log('GPS Courses: gps_interest_list_joined listener failed for row ' . (int) $id . ': ' . $e->getMessage());
+        }
     }
 
     protected static function clip($text, $max) {

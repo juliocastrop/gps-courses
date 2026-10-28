@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.17** |
+| Version | **1.0.18** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -32,6 +32,7 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 8c. [Audience by topic (v1.0.15)](#audience-by-topic-v1015)
 8d. [Course reviews (v1.0.16)](#course-reviews-v1016)
 8e. [GoHighLevel guard & integrations health (v1.0.17)](#gohighlevel-guard--integrations-health-v1017)
+8f. [GoHighLevel direct sync (v1.0.18)](#gohighlevel-direct-sync-v1018)
 9. [Settings & Options](#settings--options)
 10. [REST API](#rest-api)
 11. [AJAX Endpoints](#ajax-endpoints)
@@ -512,6 +513,60 @@ Result stored in option `gps_integrations_health` (autoload no): `checked_at` (s
 
 ---
 
+## GoHighLevel direct sync (v1.0.18)
+
+The site sends its own events to GoHighLevel (GHL) through the API, besides the WooCommerce webhooks. Three classes: **`GHL_Client`** ([class-ghl-client.php](includes/class-ghl-client.php), API), **`GHL_Sync`** ([class-ghl-sync.php](includes/class-ghl-sync.php), listeners, queue, runner, pipeline, inbound webhook), **`GHL_Admin`** ([class-ghl-admin.php](includes/class-ghl-admin.php), Settings › GoHighLevel + course editor box). Off on install: nothing is queued or sent until "Send to GoHighLevel" is ticked and saved.
+
+**Connection** — constants in `wp-config.php`: `GPSC_GHL_TOKEN` (location Private Integration token; never stored, never logged) and `GPSC_GHL_LOCATION_ID`. Base `https://services.leadconnectorhq.com`, headers `Authorization: Bearer`, `Version: 2021-07-28` (filter `gpsc_ghl_api_version`), JSON, timeout 12 s. Every call returns `['ok', 'code', 'body', 'error', 'retry_after']`; 0 (no answer) / 408 / 429 / 5xx are temporary.
+- Contacts: `POST /contacts/upsert` (email, firstName, lastName, phone, state, source, `customFields: [{id, field_value}]`, **never `tags`**), `POST /contacts/{id}/tags` and `DELETE /contacts/{id}/tags` (`{tags: [...]}`, DELETE with a JSON body), `PUT /contacts/{id}` `{dndSettings: {Email: {status: active|inactive, message}}}`.
+- Custom fields resolved by `fieldKey` from `GET /locations/{id}/customFields?model=contact` (transient `gpsc_ghl_fields`, 12 h; 10 min fallback to the IDs in `GHL_Client::FIELD_IDS` when the list cannot be read). Lists go as arrays to `MULTIPLE_OPTIONS` / `CHECKBOX` fields, as a comma list to text fields. Keys: `contact.role`, `contact.topics_of_interest`, `contact.marketing_consent`, `contact.ce_credits_total`, `contact.courses_bought`, `contact.courses_attended`, `contact.last_course`, `contact.last_course_date`, `contact.customer_since`, `contact.review_link`, `contact.last_review_rating`, `contact.wp_user_id`, `contact.speciality`, `contact.practice` (no site field feeds speciality / practice yet: filter `gpsc_ghl_profile_fields`).
+- Opportunities: `GET /opportunities/pipelines?locationId=` (transient `gpsc_ghl_pipelines`, 1 h), `GET /opportunities/search?location_id=&contact_id=&pipeline_id=&limit=100`, `POST /opportunities/`, `PUT /opportunities/{id}` (pipelineId, pipelineStageId, status open|lost, name, monetaryValue, contactId, locationId).
+
+**Queue** — table `wp_gps_ghl_log` (one row per job = the Activity list): `created_at, updated_at, email, contact_id, event, subject, args (JSON of IDs), dedupe (md5 of event+email+args), summary, status queued|sent|failed|skipped, attempts, http_code, error, next_at`. A listener only inserts a row and schedules the Action Scheduler hook `gpsc_ghl_job` `[log_id]` (group `gps-ghl`; async, WP-Cron fallback): nothing is sent during checkout, check-in or registration, and every listener runs through `GHL_Sync::safe()` (try/catch + error_log) so it never throws. An identical job already waiting is not queued twice (unless that row is stale, see below). The runner reads WordPress data when the job runs (fresh on every retry), then: upsert → remove tags → add tags (add wins over remove) → Email DND → opportunity. Retries: temporary errors after **1, 5, 30, 120 min** (or `Retry-After` if longer), **failed after 5 attempts**; other 4xx fail at once. Shared request budget 80 per 10 s (transient `gpsc_ghl_rate`): over it, the job waits 15 s without using an attempt. Hourly cron `gpsc_ghl_prune` deletes rows older than 60 days (waiting jobs stay) and schedules again waiting jobs whose `next_at` is more than 15 minutes late (their run was lost, e.g. a PHP timeout); the Activity list shows "Retry now" for those too. Empty field values (`''` / `[]`) clear the GHL field; unknown values (null) are not sent. Backfill entry for later (h-09): `GHL_Sync::enqueue_full_sync($user_id)` (event `full`: profile, course / attended tags, purchase / attendance / CE fields, no pipeline).
+
+**Guard** — nothing is queued while the master switch is off (waiting jobs are skipped when it is turned off), nor for a category switched off. Test contacts (`GHL_Guard::is_test_email()`, or the job's order is a test order per `GHL_Guard::should_skip('order', $id)`) are logged as `skipped`. **Test mode**: only test contacts are queued and sent; everyone else is left out (not logged).
+
+**What each event sends** (contact always found by email):
+
+| Event (`event`) | Fired by | Category | Tags (− removed) | Fields | Pipeline |
+|---|---|---|---|---|---|
+| Account created (`account`) | `gps_account_registered` | Profile | `source:website`, `lifecycle:registered`, `role:<id>`, `topic:<id>`… | name, phone, state, role, topics, WP user ID; contact `source` = gpsdentaltraining.com | Registered without course yet — only when the contact has no opportunity yet (local table or GHL) |
+| Topics / role changed (`profile`) | `gps_audience_contact_changed` (not for sources `registration` / `unsubscribe`) | Profile | payload `tags.ghl` added, `tags_removed.ghl` removed | profile fields | — |
+| Interest list (`interest`) | `gps_interest_list_joined` | Profile | `interest:<course>` | — | — |
+| Sold-out waitlist (`waitlist`) | `gps_waitlist_joined` | Profile | `waitlist:<course>` | — | — |
+| Course purchased (`purchase`, the attendee) | `gps_ticket_created` | Purchases | `lifecycle:customer`, `course:<course>`, `edition:<course>-<yyyy-mm>`, `comp:seat` if the line total is $0, −`cart:abandoned` | last course, last course date (edition start), courses bought, customer since (first ticket) | Purchases; value = the seat's share of the order line total; name "<Course> <yyyy-mm>" |
+| Course purchased (`purchase_buyer`, buyer ≠ attendee) | `gps_ticket_created` | Purchases | `lifecycle:customer`, `course:<course>`, −`cart:abandoned` | courses bought, customer since | — (the opportunity belongs to the student) |
+| Refund / cancellation (`refund`) | `gps_ticket_cancelled` | Purchases | `refunded:<course>`, −`course:<course>` (kept while another valid ticket of the course exists) | courses bought | edition opportunity → status lost (kept open while another valid seat of the same edition exists) |
+| Checked in (`checkin`) | `gps_ticket_checked_in` | Attendance | `lifecycle:attendee`, `attended:<course>` | courses attended | Attendees |
+| Certificate sent (`certificate`) | `gps_certificate_sent` | Attendance | `certified:<course>` | CE credits total (`Credits::user_total()` of the attendee account) | — |
+| Review requested (`review_request`) | `gps_review_requested` | Reviews | `review:requested` | review link | Review after course |
+| Review received (`review`) | `gps_review_submitted` | Reviews | `review:submitted`, −`review:requested` | last review rating | — |
+| Cart abandoned (`cart_abandoned`) | GIA `wcrp_cart_abandoned` — only `gdpr_consent` carts, not unsubscribed | Carts | `cart:abandoned`, `interest:<course>` per cart product | (name from the cart) | Abandoned cart, value = cart total (general opportunity) |
+| Cart completed (`cart_closed`) | GIA `wcrp_cart_converted` / `wcrp_cart_recovered` (only emails sent as abandoned before) | Carts | −`cart:abandoned` | — | — |
+| Monthly Seminars registration (`seminar_registered`) | `gps_seminar_registered` | Seminars | `seminar:registered`, `seminar:<program>-<year>` (e.g. `seminar:monthly-seminars-2026`), −`seminar:waitlist`, −`cart:abandoned` | — | — |
+| Seminar session (`seminar_session`) | `gps_seminar_session_attended` | Seminars | `lifecycle:attendee`, `attended:monthly-seminars` (no "sessions attended" field exists) | — | — |
+| Seminar waitlist (`seminar_waitlist`) | `gps_seminar_waitlisted` | Seminars | `seminar:waitlist` | — | — |
+| Opt-out (`consent`, out) | `gps_audience_contact_changed` with `consent_withdrawn`, `gps_audience_unsubscribed` (one job) | Consent | `consent:opted-out` | marketing consent `opted-out` | Email DND **on** |
+| Consent given (`consent`, in) | `gps_audience_contact_changed` with `consent_given` (new payload key) | Consent | −`consent:opted-out` | marketing consent `yes` | Email DND **off** |
+
+A consent job sends only what is still true on the site when it runs (`Audience_Signup::is_unsubscribed()`, or an account without consent that opted out), so out-of-order retries never undo a newer choice. Email DND is turned off only by a fresh, explicit consent recorded on the site (registration box, Account details switched on, confirmed topic sign-up: `consent_given` = consent going from off to on). A DND set in GHL is never turned off by other site events. On a site unsubscribe the topic tags stay in GHL (interest history; DND blocks the emails).
+
+**Course tags** — post meta `_gps_ghl_slug` on the master course ("GoHighLevel course tag" box in the course editor, side; editions inherit and do not show the box). Saved empty → derived from the title and stored, so a later title edit does not change it. One-time prefill on `admin_init` (option `gps_ghl_slugs_v1`) for every master course (`GHL_Sync::default_slug()`): Immediate Implant Placement → `immediate-implant`, PRF → `prf`, Mastering Pink Ceramics → `pink-ceramics`, All-Ceramic Full Mouth Reconstruction → `full-mouth-ceramic`, Minimally Invasive Restorative Dentistry → `minimally-invasive`, Transform Your Practice with Digital Technology → `digital-technology`, Monthly Seminars → `monthly-seminars`, others → `sanitize_title(title)` (50 chars), or `course-<ID>` when the course has no title (e.g. deleted). Seminars use `monthly-seminars` (filter `gpsc_ghl_seminar_slug`, or `_gps_ghl_slug` on the `gps_seminar` post).
+
+**Pipeline** — the settings pick the pipeline and one stage per step (defaults: "Qualified Leads" `sdpllCF3HXpNEJ19i0jF`; Registered without course yet, Abandoned cart, Purchases, Attendees, Review after course). Table `wp_gps_ghl_opportunities` (`email, contact_id, scope, opportunity_id, stage, stage_rank, status, updated_at`, unique `email + scope`): **one opportunity per contact and course edition** (`scope` = the ticket's event ID), **forward only** (rank registered 1 < abandoned 2 < purchased 3 < attended 4 < review 5; a lower step leaves it where it is). A refund marks it **lost**; buying the same edition again reopens it at Purchases. Account-created and abandoned-cart opportunities have no edition: they are the contact's **general** opportunity (`scope` 0, name "<Name> (website)"); the first purchase **takes it over** (re-keyed to the edition, renamed "<Course> <yyyy-mm>", moved to Purchases with the value) instead of opening a second one. Before creating, the contact's existing GHL opportunities in the pipeline are adopted: same name for an edition, any untracked open one for the general (a stage the site does not map counts as rank 0). A step set to "Do not move" sends no pipeline change. Each contact + edition is handled under a MySQL named lock (two seats of one order cannot create two opportunities; busy → retried). A tracked opportunity deleted or merged in GHL (400 / 404 on update) is forgotten and adopted / created again once; a lost-marking for one simply drops the record.
+
+**Inbound opt-outs** — `POST /wp-json/gps-courses/v1/ghl/webhook?key=<secret>` (or header `X-GPS-Key`). The secret (40 chars) is created on the first save of the settings and can be replaced ("Create a new address"). Body (JSON or form): `email` (also `contact.email`, `customData.email`, `contact_email`) and `dnd` true (also `unsubscribed`, `dndSettings.Email.status = active`, `customData.dnd`). Opt-outs only: `Audience_Signup::unsubscribe($email)` with `GHL_Sync::$inbound = true`, so nothing is echoed back to GHL; logged as `inbound_optout`. Honoured whatever the switches say. Key checked with `hash_equals`; 60 calls a minute per IP (429); answers only `{ok: true|false}` (401 on a bad key). GHL setup: workflow trigger "Contact DND" (Email on) / "Contact Unsubscribed" → action Webhook (POST) to the address with custom data `email = {{contact.email}}`, `dnd = true`.
+
+**Settings › GoHighLevel** (`admin.php?page=gps-settings&section=ghl`; option `gps_ghl_settings`: `enabled`, `test_mode`, `cats[profile|purchases|attendance|reviews|carts|seminars|consent]`, `pipeline_id`, `stages[registered|abandoned|purchased|attended|review]`, `secret`; admin-post `gps_ghl_save`, `gps_ghl_retry`, `gps_ghl_retry_failed`): header switches, Connections (from `Integrations_Health::last()` + Check now, which returns here via `gps_back=ghl`), What GPS sends, Pipeline (live pipelines; JS refills the stages when the pipeline changes), Opt-outs made in GoHighLevel (address + Copy + setup steps), Activity (last 50, status filter, counts waiting / sent today / failed, "Retry now" per row, "Retry all failed"). Assets `assets/css/admin-ghl.css`, `assets/js/admin-ghl.js`.
+
+**Integrations health** — while sending is on, `GHL_Sync::health_check()` adds `ghl_sync` through `gpsc_integrations_health_checks`: down when a job failed in the last 24 hours, so the `integrations_alert` email and the GPS-screens notice cover the sync too.
+
+**New hooks fired** (each guarded with try/catch so a listener never breaks the flow): `gps_ticket_checked_in ($ticket_id, $user_id, $event_id)` in `Attendance::check_in_ticket_locked()`; `gps_seminar_session_attended ($attendance_id, $registration_id, $session_id, $user_id, $seminar_id)` in `Seminar_Attendance::check_in_registration()`; `gps_seminar_waitlisted ($waitlist_id, $seminar_id, $email, $user_id)` in `Seminar_Waitlist::add_to_waitlist()`; `gps_waitlist_joined ($waitlist_id, $event_id, $email, $ticket_type_id, $user_id)` in `Waitlist::add_to_waitlist()`; `gps_interest_list_joined ($id, $event_id, $email, $user_id)` in `Interest_List::add()` (new and re-joined). `gps_seminar_registered` already existed. Individual session-ticket check-ins (`Session_Tickets`) fire nothing yet.
+
+**Test live safely** — turn on "Send to GoHighLevel" together with **Test mode**; use a `+gps` alias that matches Settings › Test orders (e.g. `juliocastrop+gps1@gmail.com`): register, buy (a $0 or test order), check in, send the certificate; watch Activity and the contact in GHL. Then turn Test mode off.
+
+---
+
 ## Settings & Options
 
 Registered in [class-settings.php](includes/class-settings.php).
@@ -583,6 +638,12 @@ do_action('gps_certificate_sent',      $ticket_id);
 do_action('gps_review_requested',      $ticket_id, $url);
 do_action('gps_review_submitted',      $review_id, $review);
 do_action('gps_review_status_changed', $review_id, $new_status, $old_status, $review);
+// GoHighLevel direct sync (v1.0.18) — see "GoHighLevel direct sync"
+do_action('gps_ticket_checked_in',        $ticket_id, $user_id, $event_id);
+do_action('gps_seminar_session_attended', $attendance_id, $registration_id, $session_id, $user_id, $seminar_id);
+do_action('gps_seminar_waitlisted',       $waitlist_id, $seminar_id, $email, $user_id);
+do_action('gps_waitlist_joined',          $waitlist_id, $event_id, $email, $ticket_type_id, $user_id);
+do_action('gps_interest_list_joined',     $id, $event_id, $email, $user_id);
 ```
 
 ### Listened (key WC hooks in `class-woocommerce.php`)
@@ -605,6 +666,8 @@ do_action('gps_review_status_changed', $review_id, $new_status, $old_status, $re
 | `gps_qr_geo_lookup` | One-shot per IP | `class-qr-tracker.php` | Async ip-api.com lookup, transient-cached |
 | `gpsc_reviews_digest` | Daily | `class-reviews.php` | Course reviews digest (only when the digest setting is on) |
 | `gpsc_integrations_health` | Daily | `class-integrations-health.php` | GoHighLevel connections check; `integrations_alert` email on down / reminder / recovered |
+| `gpsc_ghl_prune` | Hourly | `class-ghl-sync.php` | Deletes GoHighLevel sync activity older than 60 days; re-schedules waiting jobs whose run was lost |
+| `gpsc_ghl_job` | Action Scheduler (group `gps-ghl`) | `class-ghl-sync.php` | Runs one GoHighLevel sync job (async; retries scheduled with backoff). Unscheduled on deactivation; the rows stay queued and `gpsc_ghl_prune` schedules them again after reactivation |
 
 ---
 
@@ -690,7 +753,10 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.17 (current)
+### 1.0.18 (current)
+- **GoHighLevel direct sync** — site events (account, topics, purchases, refunds, check-in, certificate, review request / review, GIA abandoned carts with consent, Monthly Seminars, interest list, waitlists, consent) become Action Scheduler jobs that upsert the GHL contact, add / remove tags, set custom fields and Email DND, and move one opportunity per contact and course edition forward in the chosen pipeline (refund → lost). Off on install; Test mode sends test contacts only; test contacts held back otherwise. Retries 1/5/30/120 min, failed after 5. New tables `wp_gps_ghl_log`, `wp_gps_ghl_opportunities`; option `gps_ghl_settings`; course meta `_gps_ghl_slug` ("GoHighLevel course tag", prefilled once); Settings › GoHighLevel (switches, connections, categories, pipeline mapping, activity with retry, inbound webhook); REST `POST gps-courses/v1/ghl/webhook` records opt-outs made in GHL; `ghl_sync` integrations-health check. New actions `gps_ticket_checked_in`, `gps_seminar_session_attended`, `gps_seminar_waitlisted`, `gps_waitlist_joined`, `gps_interest_list_joined`; the `gps_audience_contact_changed` payload gains `consent_given`. See [GoHighLevel direct sync](#gohighlevel-direct-sync-v1018).
+
+### 1.0.17
 - **GoHighLevel guard** — WooCommerce webhooks delivering to GoHighLevel (`leadconnectorhq.com`, `msgsndr.com`; filter `gpsc_ghl_webhook_hosts`) are not delivered for test orders (flag or test-pattern billing / account email), test customers or unpublished products (`woocommerce_webhook_should_deliver`). Reusable `GHL_Guard::should_skip($topic, $id)`, filter `gpsc_ghl_skip_resource`.
 - **Integrations health** — daily cron `gpsc_integrations_health` checks the LeadConnector connection (its `wp_validate_auth_state` route), the GHL webhooks (must be Active) and, once defined, the `GPSC_GHL_TOKEN`. Option `gps_integrations_health`; admin email `integrations_alert` (down, reminder every 3 days, recovered); status card + "Check now" on Tools › Orders Diagnostic; notice on GPS screens while down. See [GoHighLevel guard & integrations health](#gohighlevel-guard--integrations-health-v1017).
 

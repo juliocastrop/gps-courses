@@ -996,6 +996,8 @@ class Audience_Topics {
             'consent'        => (bool) $data['consent'],
             // Consent turned off (Account details) or the unsubscribe link
             'consent_withdrawn' => ($data['old_consent'] && !$data['consent']) || 'unsubscribe' === $data['source'],
+            // Consent given just now (registration box, Account details, confirmed sign-up)
+            'consent_given'  => !$data['old_consent'] && $data['consent'] && 'unsubscribe' !== $data['source'],
             'tags'           => $tags,
             'tags_removed'   => [
                 'fluentcrm' => array_values(array_diff($old['fluentcrm'], $tags['fluentcrm'])),

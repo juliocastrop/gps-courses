@@ -24,6 +24,7 @@ if (!defined('ABSPATH')) exit;
  *   tickets          gps_ticket_settings         ticket prefix, product category (here)
  *   audience         (admin-post forms)          topics and roles (Audience_Admin)
  *   reviews          (admin-post forms)          rating aspects, notifications, requests & display (Reviews_Admin)
+ *   ghl              (admin-post forms)          GoHighLevel direct sync: switches, pipeline, activity (GHL_Admin)
  */
 class Settings {
 
@@ -171,6 +172,7 @@ class Settings {
             'tickets'         => [__('Tickets & QR', 'gps-courses'), __('Code prefix, product category', 'gps-courses')],
             'audience'        => [__('Topics and roles', 'gps-courses'), __('Forms, sign-ups, reports, CRM tags', 'gps-courses')],
             'reviews'         => [__('Course reviews', 'gps-courses'), __('Rating aspects, notifications, display', 'gps-courses')],
+            'ghl'             => [__('GoHighLevel', 'gps-courses'), __('Direct sync, pipeline, activity', 'gps-courses')],
         ];
     }
 
@@ -286,6 +288,11 @@ class Settings {
                         case 'reviews':
                             if (class_exists(__NAMESPACE__ . '\\Reviews_Admin')) {
                                 Reviews_Admin::render_settings();
+                            }
+                            break;
+                        case 'ghl':
+                            if (class_exists(__NAMESPACE__ . '\\GHL_Admin')) {
+                                GHL_Admin::render_settings();
                             }
                             break;
                         default:

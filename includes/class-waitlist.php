@@ -213,6 +213,13 @@ class Waitlist {
 
         $waitlist_id = $wpdb->insert_id;
 
+        // Listeners (GoHighLevel sync) must never break this
+        try {
+            do_action('gps_waitlist_joined', (int) $waitlist_id, (int) $event_id, (string) $email, (int) $ticket_id, (int) $user_id);
+        } catch (\Throwable $e) {
+            error_log('GPS Courses: gps_waitlist_joined listener failed for waitlist entry ' . (int) $waitlist_id . ': ' . $e->getMessage());
+        }
+
         // Send confirmation email
         self::send_waitlist_confirmation($waitlist_id);
 

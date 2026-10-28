@@ -14,7 +14,9 @@ if (!defined('ABSPATH')) exit;
  *   - webhooks: the WooCommerce webhooks that deliver to GoHighLevel must be
  *     "active" (WooCommerce disables a webhook after repeated failures);
  *   - ghl_api: only when GPSC_GHL_TOKEN and GPSC_GHL_LOCATION_ID are defined
- *     (the future direct sync): the token can read the location.
+ *     (the direct sync): the token can read the location;
+ *   - ghl_sync (added by GHL_Sync through the filter, while sending is on):
+ *     updates of the direct sync that failed in the last 24 hours.
  *
  * The last result is kept in the option gps_integrations_health. The
  * integrations_alert email goes to the notification recipients when a check
@@ -522,6 +524,11 @@ class Integrations_Health {
         }
         check_admin_referer(self::ACTION);
         self::run();
+        // Settings › GoHighLevel has its own Check now
+        if (isset($_POST['gps_back']) && 'ghl' === sanitize_key(wp_unslash($_POST['gps_back'])) && class_exists(__NAMESPACE__ . '\\Settings')) {
+            wp_safe_redirect(add_query_arg('gps_ih_checked', '1', Settings::url('ghl')));
+            exit;
+        }
         wp_safe_redirect(add_query_arg('gps_ih_checked', '1', admin_url('admin.php?page=gps-orders-diagnostic')) . '#gps-integrations');
         exit;
     }

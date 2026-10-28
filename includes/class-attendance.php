@@ -1135,6 +1135,13 @@ class Attendance {
         }
         $attendance_id = (int) $wpdb->insert_id;
 
+        // Listeners (GoHighLevel sync) must never break a check-in
+        try {
+            do_action('gps_ticket_checked_in', (int) $ticket_id, (int) $effective_user_id, (int) $ticket->event_id);
+        } catch (\Throwable $e) {
+            error_log('GPS Courses: gps_ticket_checked_in listener failed for ticket ' . (int) $ticket_id . ': ' . $e->getMessage());
+        }
+
         // Update enrollment status
         $wpdb->update(
             $wpdb->prefix . 'gps_enrollments',

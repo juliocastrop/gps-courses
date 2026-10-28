@@ -115,6 +115,13 @@ class Seminar_Waitlist {
 
         $waitlist_id = $wpdb->insert_id;
 
+        // Listeners (GoHighLevel sync) must never break this
+        try {
+            do_action('gps_seminar_waitlisted', (int) $waitlist_id, (int) $seminar_id, (string) $email, (int) $user_id);
+        } catch (\Throwable $e) {
+            error_log('GPS Courses: gps_seminar_waitlisted listener failed for waitlist entry ' . (int) $waitlist_id . ': ' . $e->getMessage());
+        }
+
         // Send confirmation email
         self::send_waitlist_confirmation($waitlist_id);
 
