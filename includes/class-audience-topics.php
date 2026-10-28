@@ -506,6 +506,7 @@ class Audience_Topics {
         $old_topics  = self::user_topics($user_id);
         $old_role    = self::user_role($user_id);
         $old_consent = self::has_consent($user_id);
+        $withdrew    = false; // opt-out recorded now (also for people who never ticked an explicit consent)
 
         if (null !== $topics) {
             $topics = self::topic_ids_from((array) $topics);
@@ -535,6 +536,7 @@ class Audience_Topics {
                 // Explicit withdrawal: wins over the opt-out model
                 update_user_meta($user_id, self::META_OPTOUT, current_time('mysql'));
                 self::bump();
+                $withdrew = true;
             }
             if (class_exists(__NAMESPACE__ . '\\Audience_Signup')) {
                 if ($consent) {
@@ -552,7 +554,7 @@ class Audience_Topics {
         sort($old_topics);
         $sorted = $new_topics;
         sort($sorted);
-        if ($old_topics !== $sorted || $old_role !== $new_role || $old_consent !== $new_consent || 'registration' === $source) {
+        if ($old_topics !== $sorted || $old_role !== $new_role || $old_consent !== $new_consent || $withdrew || 'registration' === $source) {
             self::contact_changed($user->user_email, [
                 'user_id'     => $user_id,
                 'first_name'  => $user->first_name,
@@ -563,6 +565,7 @@ class Audience_Topics {
                 'old_role'    => $old_role,
                 'consent'     => $new_consent,
                 'old_consent' => $old_consent,
+                'withdrawn'   => $withdrew,
                 'source'      => $source,
             ]);
         }
@@ -980,7 +983,7 @@ class Audience_Topics {
         }
         $data = wp_parse_args($data, [
             'user_id' => 0, 'first_name' => '', 'last_name' => '', 'topics' => [], 'old_topics' => [],
-            'role' => '', 'old_role' => '', 'consent' => false, 'old_consent' => false, 'source' => '',
+            'role' => '', 'old_role' => '', 'consent' => false, 'old_consent' => false, 'withdrawn' => false, 'source' => '',
         ]);
         $added   = array_values(array_diff($data['topics'], $data['old_topics']));
         $removed = array_values(array_diff($data['old_topics'], $data['topics']));
@@ -995,7 +998,8 @@ class Audience_Topics {
             'role'           => (string) $data['role'],
             'consent'        => (bool) $data['consent'],
             // Consent turned off (Account details) or the unsubscribe link
-            'consent_withdrawn' => ($data['old_consent'] && !$data['consent']) || 'unsubscribe' === $data['source'],
+            // ('withdrawn': opted out now without ever ticking an explicit consent, the opt-out model)
+            'consent_withdrawn' => ($data['old_consent'] && !$data['consent']) || !empty($data['withdrawn']) || 'unsubscribe' === $data['source'],
             // Consent given just now (registration box, Account details, confirmed sign-up)
             'consent_given'  => !$data['old_consent'] && $data['consent'] && 'unsubscribe' !== $data['source'],
             'tags'           => $tags,
