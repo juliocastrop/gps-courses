@@ -477,6 +477,18 @@ class LC_Keepalive {
                 <?php wp_nonce_field(self::ACT_NOW); ?>
                 <button type="submit" class="gps-set-btn gps-set-btn--secondary gps-ghl-btn"><?php esc_html_e('Refresh LeadConnector now', 'gps-courses'); ?></button>
             </form>
+            <?php $st = self::state(); if (!empty($st['last_attempt'])) : // Technical detail of the last answer (never tokens) ?>
+                <details class="gps-ghl-lc__detail">
+                    <summary><?php esc_html_e('Technical detail of the last refresh', 'gps-courses'); ?></summary>
+                    <ul>
+                        <li><?php echo esc_html(sprintf(/* translators: %s: date and time */ __('Last attempt: %s', 'gps-courses'), wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $st['last_attempt']))); ?></li>
+                        <li><?php echo esc_html(sprintf(/* translators: %s: HTTP status code */ __('HTTP status: %s', 'gps-courses'), '' !== (string) $st['last_http_code'] ? (string) $st['last_http_code'] : '—')); ?></li>
+                        <li><?php echo esc_html(sprintf(/* translators: %s: userType value returned by GoHighLevel */ __('userType in the answer: %s', 'gps-courses'), '' !== (string) $st['last_user_type'] ? (string) $st['last_user_type'] : __('(not sent)', 'gps-courses'))); ?></li>
+                        <li><?php echo esc_html(sprintf(/* translators: %s: comma-separated field names */ __('Fields in the answer: %s', 'gps-courses'), $st['last_body_keys'] ? implode(', ', (array) $st['last_body_keys']) : '—')); ?></li>
+                        <li><?php echo esc_html(sprintf(/* translators: 1: successful refreshes, 2: failures in a row */ __('Refreshes: %1$d · failures in a row: %2$d', 'gps-courses'), (int) $st['refreshed_count'], (int) $st['consecutive_failures'])); ?></li>
+                    </ul>
+                </details>
+            <?php endif; ?>
         </div>
         <?php
     }
