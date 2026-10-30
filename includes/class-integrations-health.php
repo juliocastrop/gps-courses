@@ -7,10 +7,6 @@ if (!defined('ABSPATH')) exit;
  * Daily health check of the connections to GoHighLevel, with an email alert.
  *
  * Checks (each: ok | down | unknown):
- *   - leadconnector: the LeadConnector plugin's own connection status (its
- *     REST route GET /leadconnector_api/v1/proxy?endpoint=wp_validate_auth_state,
- *     called internally as an administrator). It once lost its OAuth
- *     connection for weeks without telling anyone;
  *   - webhooks: the WooCommerce webhooks that deliver to GoHighLevel must be
  *     "active" (WooCommerce disables a webhook after repeated failures);
  *   - ghl_api: only when GPSC_GHL_TOKEN and GPSC_GHL_LOCATION_ID are defined
@@ -31,9 +27,7 @@ class Integrations_Health {
     const ACTION      = 'gpsc_integrations_check';
     const DISMISS     = 'gpsc_integrations_dismiss';
     const NOTICE_META = 'gpsc_integrations_notice_dismissed';
-    const ADMIN_CACHE = 'gpsc_ih_admin_id';
     const REMIND_DAYS = 3;
-    const LC_ROUTE    = '/leadconnector_api/v1/proxy';
 
     public static function init() {
         add_action(self::CRON, [__CLASS__, 'run']);
@@ -56,10 +50,6 @@ class Integrations_Health {
     /** Labels and how to fix each check. */
     public static function definitions() {
         return [
-            'leadconnector' => [
-                'label' => __('LeadConnector (GoHighLevel) connection', 'gps-courses'),
-                'fix'   => __('WP Admin › LeadConnector: reconnect the plugin to the GoHighLevel location (sign in again).', 'gps-courses'),
-            ],
             'webhooks' => [
                 'label' => __('WooCommerce webhooks to GoHighLevel', 'gps-courses'),
                 'fix'   => __('WooCommerce › Settings › Advanced › Webhooks: open each GoHighLevel webhook and set its status to Active. If none is listed, reconnect the WooCommerce integration in GoHighLevel (it creates them).', 'gps-courses'),
@@ -78,7 +68,7 @@ class Integrations_Health {
      */
     public static function run_checks() {
         $checks = [];
-        foreach (['leadconnector' => 'check_leadconnector', 'webhooks' => 'check_webhooks', 'ghl_api' => 'check_ghl_api'] as $key => $method) {
+        foreach (['webhooks' => 'check_webhooks', 'ghl_api' => 'check_ghl_api'] as $key => $method) {
             try {
                 $result = call_user_func([__CLASS__, $method]);
             } catch (\Throwable $e) {
@@ -97,148 +87,6 @@ class Integrations_Health {
 
     protected static function result($status, $detail) {
         return ['status' => in_array($status, ['ok', 'down', 'unknown'], true) ? $status : 'unknown', 'detail' => (string) $detail];
-    }
-
-    /** Is the LeadConnector plugin active? */
-    public static function leadconnector_active() {
-        $active = (array) get_option('active_plugins', []);
-        if (is_multisite()) {
-            $active = array_merge($active, array_keys((array) get_site_option('active_sitewide_plugins', [])));
-        }
-        foreach ($active as $plugin) {
-            if (false !== stripos((string) $plugin, 'leadconnector')) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static function check_leadconnector() {
-        if (!self::leadconnector_active()) {
-            return self::result('unknown', __('The LeadConnector plugin is not active.', 'gps-courses'));
-        }
-        if (!function_exists('rest_do_request') || !class_exists('WP_REST_Request')) {
-            return self::result('unknown', __('The REST API is not available.', 'gps-courses'));
-        }
-
-        $previous = get_current_user_id();
-        $switched = false;
-        try {
-            if (!current_user_can('manage_options')) {
-                $admin = self::admin_user_id();
-                if (!$admin) {
-                    return self::result('unknown', __('No administrator account to run the check as.', 'gps-courses'));
-                }
-                wp_set_current_user($admin);
-                $switched = true;
-            }
-            // Keep-alive first (when due): a fresh token means LeadConnector does not
-            // reach its own refresh-on-401 during the test call
-            if (class_exists(__NAMESPACE__ . '\\LC_Keepalive')) {
-                LC_Keepalive::maybe_refresh(false);
-            }
-            list($status, $data) = self::lc_auth_state();
-            // An expired OAuth access token (it lasts about a day): LeadConnector
-            // refreshes it during the call but retries with the old one and
-            // answers "not active". Ask once more with the fresh token.
-            if (!self::lc_is_active($data) && 401 === self::lc_fetch_code($data)) {
-                list($status, $data) = self::lc_auth_state();
-            }
-        } finally {
-            if ($switched) {
-                wp_set_current_user($previous);
-            }
-        }
-
-        if (is_array($data) && isset($data['code']) && 'rest_no_route' === $data['code']) {
-            return self::result('unknown', __('The LeadConnector status route was not found (the plugin may have changed).', 'gps-courses'));
-        }
-        $active = self::find_key($data, 'is_connection_status_active');
-        if (null === $active) {
-            return self::result('unknown', sprintf(__('LeadConnector answered without a connection status (HTTP %d).', 'gps-courses'), (int) $status));
-        }
-        // Connected, but GoHighLevel did not answer (timeout, 429, 5xx): temporary, not "down"
-        $code = self::lc_fetch_code($data);
-        if (!self::lc_is_active($data) && filter_var(self::find_key($data, 'has_connected_auth'), FILTER_VALIDATE_BOOLEAN)
-            && null !== $code && (0 === $code || 429 === $code || $code >= 500)) {
-            return self::result('unknown', sprintf(__('GoHighLevel did not answer LeadConnector (HTTP %d); checked again tomorrow.', 'gps-courses'), $code));
-        }
-        if (filter_var($active, FILTER_VALIDATE_BOOLEAN)) {
-            $location = self::find_key($data, 'authorized_location_id');
-            $method   = self::find_key($data, 'connection_method');
-            $bits     = [];
-            if (is_scalar($location) && '' !== (string) $location) {
-                $bits[] = sprintf(__('location %s', 'gps-courses'), (string) $location);
-            }
-            if (is_scalar($method) && '' !== (string) $method) {
-                $bits[] = sprintf(__('method %s', 'gps-courses'), (string) $method);
-            }
-            return self::result('ok', __('Connected', 'gps-courses') . ($bits ? ' (' . implode(', ', $bits) . ')' : '') . '.');
-        }
-        return self::result('down', __('LeadConnector reports that its connection to GoHighLevel is not active: nothing it sends reaches GoHighLevel.', 'gps-courses'));
-    }
-
-    /** One internal GET of LeadConnector's wp_validate_auth_state: [HTTP status, data]. */
-    protected static function lc_auth_state() {
-        $request = new \WP_REST_Request('GET', self::LC_ROUTE);
-        $request->set_query_params(['endpoint' => 'wp_validate_auth_state']);
-        $response = rest_do_request($request);
-        return [$response->get_status(), rest_get_server()->response_to_data($response, false)];
-    }
-
-    protected static function lc_is_active($data) {
-        return filter_var(self::find_key($data, 'is_connection_status_active'), FILTER_VALIDATE_BOOLEAN);
-    }
-
-    /** HTTP code of LeadConnector's test call to GoHighLevel (0: no answer), or null. */
-    protected static function lc_fetch_code($data) {
-        $fetch = self::find_key($data, 'funnelFetchResponse');
-        if (null === $fetch) {
-            return null;
-        }
-        $code = self::find_key($fetch, 'http_code');
-        return null === $code ? null : (int) $code;
-    }
-
-    /** A key anywhere in a nested array / object, or null. */
-    protected static function find_key($data, $key, $depth = 0) {
-        if ($depth > 5) {
-            return null;
-        }
-        if (is_object($data)) {
-            $data = get_object_vars($data);
-        }
-        if (!is_array($data)) {
-            return null;
-        }
-        if (array_key_exists($key, $data)) {
-            return $data[$key];
-        }
-        foreach ($data as $value) {
-            if (is_array($value) || is_object($value)) {
-                $found = self::find_key($value, $key, $depth + 1);
-                if (null !== $found) {
-                    return $found;
-                }
-            }
-        }
-        return null;
-    }
-
-    /** First administrator (manage_options), cached for a day. */
-    protected static function admin_user_id() {
-        $cached = (int) get_transient(self::ADMIN_CACHE);
-        if ($cached > 0 && user_can($cached, 'manage_options')) {
-            return $cached;
-        }
-        $ids = get_users(['role' => 'administrator', 'orderby' => 'ID', 'order' => 'ASC', 'number' => 10, 'fields' => 'ID']);
-        foreach ((array) $ids as $id) {
-            if (user_can((int) $id, 'manage_options')) {
-                set_transient(self::ADMIN_CACHE, (int) $id, DAY_IN_SECONDS);
-                return (int) $id;
-            }
-        }
-        return 0;
     }
 
     /** The WooCommerce webhooks whose delivery URL is GoHighLevel's. */
@@ -327,7 +175,8 @@ class Integrations_Health {
         $last = is_array($last) ? $last : [];
         return [
             'checked_at' => isset($last['checked_at']) ? (string) $last['checked_at'] : '',
-            'checks'     => isset($last['checks']) && is_array($last['checks']) ? $last['checks'] : [],
+            // 'leadconnector': check removed in 1.0.22 (plugin no longer used), dropped from older results
+            'checks'     => isset($last['checks']) && is_array($last['checks']) ? array_diff_key($last['checks'], ['leadconnector' => 1]) : [],
         ];
     }
 
@@ -392,12 +241,6 @@ class Integrations_Health {
         $stored   = ['checked_at' => current_time('mysql'), 'checks' => $result['checks']];
         update_option(self::OPT, $stored, false);
 
-        // Settings › GoHighLevel › "LeadConnector alerts: Notice only": state and notice stay, no email
-        if (class_exists(__NAMESPACE__ . '\\LC_Keepalive') && !LC_Keepalive::alerts_by_email()) {
-            foreach (['down', 'reminder', 'recovered'] as $list) {
-                $result[$list] = array_values(array_diff($result[$list], ['leadconnector']));
-            }
-        }
         if ($result['down'] || $result['reminder'] || $result['recovered']) {
             try {
                 $parts = self::email_parts($result);
@@ -625,10 +468,6 @@ class Integrations_Health {
                                     <?php endif; ?>
                                     <?php if ('down' === $status && !empty($c['fix'])) : ?>
                                         <div class="gps-tl-sub"><strong><?php esc_html_e('How to fix:', 'gps-courses'); ?></strong> <?php echo esc_html($c['fix']); ?></div>
-                                    <?php endif; ?>
-                                    <?php $keepalive = 'leadconnector' === $key && class_exists(__NAMESPACE__ . '\\LC_Keepalive') ? LC_Keepalive::status_line() : null;
-                                    if ($keepalive) : ?>
-                                        <div class="gps-tl-sub"><?php echo esc_html($keepalive['text']); ?></div>
                                     <?php endif; ?>
                                 </td>
                             </tr>

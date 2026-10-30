@@ -79,7 +79,7 @@
             groups[key] = { box: box, list: list };
         });
 
-        var empty = el('p', 'gps-set-chips__empty', mode === 'pattern' ? t('noPatterns', 'No test patterns.') : t('noEmails', 'No recipients.'));
+        var empty = el('p', 'gps-set-chips__empty', mode === 'pattern' ? t('noPatterns', 'No test patterns.') : (field.getAttribute('data-gps-chips-empty') || t('noEmails', 'No recipients.')));
         wrap.appendChild(empty);
 
         var add    = el('div', 'gps-set-chipadd');

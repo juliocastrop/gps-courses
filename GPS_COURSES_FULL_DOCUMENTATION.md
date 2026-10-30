@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.21** |
+| Version | **1.0.22** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -33,7 +33,7 @@ GPS Courses manages dental training events, courses, monthly seminars, CE credit
 8d. [Course reviews (v1.0.16)](#course-reviews-v1016)
 8e. [GoHighLevel guard & integrations health (v1.0.17)](#gohighlevel-guard--integrations-health-v1017)
 8f. [GoHighLevel direct sync (v1.0.18)](#gohighlevel-direct-sync-v1018)
-8g. [LeadConnector keep-alive (v1.0.19)](#leadconnector-keep-alive-v1019)
+8g. [LeadConnector keep-alive (v1.0.19, removed in v1.0.22)](#leadconnector-keep-alive-v1019-removed-in-v1022)
 8h. [404 page & not-found log (v1.0.20)](#404-page--not-found-log-v1020)
 8i. [Meta descriptions & GoHighLevel nightly maintenance (v1.0.21)](#meta-descriptions--gohighlevel-nightly-maintenance-v1021)
 9. [Settings & Options](#settings--options)
@@ -270,12 +270,11 @@ Linked entities via post meta.
 | `class-shortcodes.php` | Frontend shortcodes |
 | `class-debug-helper.php` | Diagnostic admin tools |
 | **`class-ghl-guard.php`** | **v1.0.17** — `GHL_Guard`: vetoes GoHighLevel WooCommerce webhooks for test orders / customers and unpublished products |
-| **`class-integrations-health.php`** | **v1.0.17** — `Integrations_Health`: daily LeadConnector + GHL webhooks check, `integrations_alert` email, status card on Orders Diagnostic |
+| **`class-integrations-health.php`** | **v1.0.17** — `Integrations_Health`: daily GHL webhooks + API token check (LeadConnector check removed in v1.0.22), `integrations_alert` email, status card on Orders Diagnostic |
 | **`class-not-found-page.php`** | **v1.0.20** — `Not_Found_Page`: branded 404 page (`templates/page-404.php`, `assets/css/gps-404.css`) inside the theme; switch Settings › Website pages › 404 page |
 | **`class-not-found-log.php`** | **v1.0.20** — `Not_Found_Log`: records front-end 404s in `wp_gps_404_log`, daily prune, Tools › Not found (404) |
 | **`class-meta-descriptions.php`** | **v1.0.21** — `Meta_Descriptions`: Yoast `wpseo_metadesc` fallbacks (faculty profiles, Terms & Privacy, /courses/, any singular page) and the 160-character cap |
 | **`class-ghl-nightly.php`** | **v1.0.21** — `GHL_Nightly`: daily GoHighLevel maintenance (legacy tag cleanup, Email DND → site opt-outs), card + Run now in Settings › GoHighLevel |
-| **`class-lc-keepalive.php`** | **v1.0.19** — `LC_Keepalive`: refreshes the LeadConnector plugin's OAuth tokens twice a day (its own refresh is broken), diagnostics on the status cards |
 | `helpers.php` | Date/format/sanitize utilities |
 | `emails/class-ticket-email.php` | `WC_Email` subclass for ticket confirmation |
 | `emails/class-credits-email.php` | `WC_Email` subclass for CE credit notifications |
@@ -508,14 +507,13 @@ GoHighLevel (GHL) receives the site's data through **WooCommerce's native webhoo
 - WooCommerce does not resend skipped deliveries. Data already in GHL must be deleted there by hand.
 
 **`Integrations_Health`** ([class-integrations-health.php](includes/class-integrations-health.php)) — daily cron `gpsc_integrations_health` (scheduled on `init`, cleared in `Activator::deactivate()`). Each check returns `ok | down | unknown` plus a detail:
-- `leadconnector` — if the LeadConnector plugin is active, calls its route internally: `rest_do_request(GET /leadconnector_api/v1/proxy?endpoint=wp_validate_auth_state)` as the first administrator (`wp_set_current_user()`, restored in `finally`; ID cached in transient `gpsc_ih_admin_id`). `is_connection_status_active` true → ok, false → down. LeadConnector refreshes an expired OAuth access token (it lasts about a day) during that call but still answers false (it retries with the old token), so when its test call got HTTP 401 the route is asked once more. Connected but GoHighLevel did not answer (timeout, 429, 5xx) → unknown. Plugin inactive, route missing or no status in the answer → unknown (no alert). Note: the call itself makes LeadConnector fetch its funnel list and, on 401, rotate its OAuth tokens (the same thing opening WP Admin › LeadConnector does).
 - `webhooks` — every WooCommerce webhook delivering to a GHL host (`WC_Data_Store::load('webhook')->search_webhooks(['limit' => -1])` + `wc_get_webhook()`) must be `active`; `paused` / `disabled` (WooCommerce disables a webhook after repeated failures) → down. Failure counts > 0 are listed in the detail. No GHL webhook at all → down.
 - `ghl_api` — only when `GPSC_GHL_TOKEN` is defined (future direct sync): `GET https://services.leadconnectorhq.com/locations/{GPSC_GHL_LOCATION_ID}` (`Authorization: Bearer`, `Version: 2021-07-28`, timeout 15). 200 → ok, 429 / 5xx / network error → unknown, other → down. Not listed while the constant is undefined.
 - More checks: filter `gpsc_integrations_health_checks` (`[key => ['status', 'detail', 'label', 'fix']]`).
 
 Result stored in option `gps_integrations_health` (autoload no): `checked_at` (site time) and per check `status, detail, label, fix, since, alerted_at` (UTC).
 
-**Alert email** `integrations_alert` (Email_Catalog, group Admin, can be switched off) to `Settings::get_notification_emails()`: sent when a check becomes `down` (from ok / unknown / first run), as a reminder when it is still down 3 days after the last alert (`REMIND_DAYS`), and once when it goes from down back to `ok`. One email per run, listing each down check with its detail, "down since" and how to fix it (LeadConnector: WP Admin › LeadConnector › reconnect; webhooks: WooCommerce › Settings › Advanced › Webhooks › set to Active, or reconnect the integration in GHL). Placeholder `{summary}`.
+**Alert email** `integrations_alert` (Email_Catalog, group Admin, can be switched off) to `Settings::get_tech_alert_emails()` (Settings › Purchase notifications › Technical alerts; default the developer, never the purchase recipients): sent when a check becomes `down` (from ok / unknown / first run), as a reminder when it is still down 3 days after the last alert (`REMIND_DAYS`), and once when it goes from down back to `ok`. One email per run, listing each down check with its detail, "down since" and how to fix it (webhooks: WooCommerce › Settings › Advanced › Webhooks › set to Active, or reconnect the integration in GHL). Placeholder `{summary}`.
 
 **Admin** — status card "GoHighLevel integrations" on Tools › **Orders Diagnostic** (`#gps-integrations`): each check, last checked, held-back count and a **Check now** button (`admin-post.php?action=gpsc_integrations_check`, nonce + `manage_options`; runs the checks, same alert rules, redirects back). While a check is down, an error notice shows on GPS Courses screens only (`Admin_Menu::current()`), with "Hide for today" (`admin-post.php?action=gpsc_integrations_dismiss`, user meta `gpsc_integrations_notice_dismissed` = date).
 
@@ -575,23 +573,9 @@ A consent job sends only what is still true on the site when it runs (`Audience_
 
 ---
 
-## LeadConnector keep-alive (v1.0.19)
+## LeadConnector keep-alive (v1.0.19, removed in v1.0.22)
 
-The third-party **LeadConnector** plugin (GoHighLevel, 4.0.6) loses its OAuth connection about a day after every reconnect. Verified in its source (`admin/class-leadconnector-admin.php`): GHL access tokens last ~24 h and refresh tokens are **single-use**; the plugin refreshes from its own cron `leadconnector_twicedaily_refresh_req_v2` (scheduled on `init` when a refresh token exists) and on a 401 inside `leadconnector_oauth_wp_remote_get()`, where it then retries with the stale token; `leadconnector_oauth_regenerate_token()` tests `isset($token_response->response->error)`, which never matches the error object `leadconnector_perform_oauth_request()` returns, so a failed refresh is reported as success; and new tokens are saved only when the answer has `userType` = `Location` — otherwise the old refresh token is already spent and nothing is saved → dead until someone signs in again. Their files are never modified.
-
-**`LC_Keepalive`** ([class-lc-keepalive.php](includes/class-lc-keepalive.php)) refreshes the tokens itself so LeadConnector never reaches its own refresh:
-- **When** — WP-Cron `gpsc_lc_keepalive` (`twicedaily`, scheduled on `init`, cleared in `Activator::deactivate()`); also right before `Integrations_Health`'s leadconnector check. It refreshes only when our last successful refresh is older than **10 h** (or unknown); **Refresh LeadConnector now** forces it. After a temporary failure (no answer, 408, 429, 5xx) one retry `gpsc_lc_keepalive_retry` runs an hour later.
-- **Only if** — LeadConnector is loaded (`LEAD_CONNECTOR_OPTION_NAME`, `LEAD_CONNECTOR_SERVICES_BASE_URL`, `LEAD_CONNECTOR_VERSION`), its option `lead_connector_plugin_options` has `oauth_refresh_token` and `location_id`, `LeadConnector_Data_Encryption` is ready (required by path from the active plugin folder only if the class is missing), and the setting is on.
-- **Request** — exactly LeadConnector's own: `POST {LEAD_CONNECTOR_SERVICES_BASE_URL}wordpress/lc-plugin/oauth/location/:locationId/refresh?locationId=<id>&lcVersion=<LEAD_CONNECTOR_VERSION>` (the literal `:locationId` is in their code), form body `refresh_token`, header `X-LC-Version`, timeout 60.
-- **Concurrency** — MySQL named lock `GET_LOCK('gpsc_lc_refresh', 0)` around read → refresh → save (busy → skipped). The option is read straight from the database (not the object cache) before the call and again right before saving; if the stored (encrypted) refresh token or location changed meanwhile (LeadConnector refreshed or was reconnected), nothing is saved (`conflict`).
-- **Saving** — only on HTTP 200/201 with both `access_token` and `refresh_token`; not when `userType` is present and is not `Location`, nor when `locationId` is returned and differs from the stored one. Only `oauth_access_token` and `oauth_refresh_token` are replaced, encrypted with LeadConnector's own class; the option is never deleted or reset. The write bypasses LeadConnector's `register_setting()` sanitizer (`sanitize_option_lead_connector_plugin_options`, hooked on `admin_init`), which in admin requests would re-encrypt the already-encrypted SMTP password and drop keys it does not list; the filter is restored right after. The saved value is read back to confirm.
-- **Secrets** — tokens are never logged, shown or stored anywhere but LeadConnector's encrypted option; error messages are cut to 200 characters with token-like strings masked.
-
-**Diagnostics** — option `gps_lc_keepalive` (autoload no): `last_attempt`, `last_success` (timestamps), `last_result` (`refreshed | failed | not_saved | conflict`), `last_http_code`, `last_error` (from GHL's `error` / `error_description` / `message`), `last_user_type`, `last_body_keys` (key names only), `last_temporary`, `consecutive_failures`, `refreshed_count`. A line under the LeadConnector row of the Connections card (Settings › GoHighLevel) and of the "GoHighLevel integrations" card (Orders Diagnostic): "Kept alive: last refresh 2 hours ago." / "Keep-alive failed: <reason> — reconnect LeadConnector." / "… (temporary; retrying in an hour)." / off / waiting.
-
-**Settings** — option `gps_lc_keepalive_settings` (autoload no): `enabled` (`yes` default; "Keep LeadConnector connected") and `alerts` (`email` default | `notice`: "LeadConnector alerts: Notice only" keeps the leadconnector check out of the `integrations_alert` email — its state, the card and the GPS-screens notice stay). Controls under the Connections card; admin-post `gpsc_lc_keepalive_save` and `gpsc_lc_keepalive_refresh` (nonce + `manage_options`, back to Settings › GoHighLevel with `gps_lc_msg`).
-
-**Test live** — WP Admin › LeadConnector: reconnect; Settings › GoHighLevel: **Refresh LeadConnector now** → "LeadConnector tokens refreshed." and "Kept alive: last refresh 1 min ago"; then **Check now** stays Connected; watch the card for two days (a refresh every ~12 h, and LeadConnector stays connected past 24 h).
+Removed in 1.0.22: the LeadConnector plugin was deactivated (30 Oct 2026) because its OAuth connection kept dropping about a day after every reconnect. GoHighLevel is reached by the WooCommerce webhooks and the direct sync (`GPSC_GHL_TOKEN`), neither of which depends on that plugin. `Activator::migrate_drop_lc_keepalive()` unschedules `gpsc_lc_keepalive` / `gpsc_lc_keepalive_retry` and deletes the options `gps_lc_keepalive` and `gps_lc_keepalive_settings`. Previous design, for reference: git history of `includes/class-lc-keepalive.php` (1.0.19–1.0.21).
 
 ---
 
@@ -759,8 +743,6 @@ do_action('gps_interest_list_joined',     $id, $event_id, $email, $user_id);
 | `gpsc_reviews_digest` | Daily | `class-reviews.php` | Course reviews digest (only when the digest setting is on) |
 | `gpsc_integrations_health` | Daily | `class-integrations-health.php` | GoHighLevel connections check; `integrations_alert` email on down / reminder / recovered |
 | `gpsc_404_prune` | Daily | `class-not-found-log.php` | 404 log: drops rows not seen for 90 days, keeps the 2,000 most recent |
-| `gpsc_lc_keepalive` | Twice daily | `class-lc-keepalive.php` | Refreshes LeadConnector's OAuth tokens when our last refresh is older than 10 h |
-| `gpsc_lc_keepalive_retry` | One-shot, +1 h | `class-lc-keepalive.php` | Retry after a temporary refresh failure (no answer, 408, 429, 5xx) |
 | `gpsc_ghl_nightly` | Daily 03:30 site time | `class-ghl-nightly.php` | v1.0.21 — GoHighLevel nightly maintenance while sending is on: legacy tag cleanup (≤ 300 contacts) and Email DND → site opt-outs since the watermark. Cleared on deactivation |
 | `gpsc_ghl_prune` | Hourly | `class-ghl-sync.php` | Deletes GoHighLevel sync activity older than 60 days; re-schedules waiting jobs whose run was lost |
 | `gpsc_ghl_job` | Action Scheduler (group `gps-ghl`) | `class-ghl-sync.php` | Runs one GoHighLevel sync job (async; retries scheduled with backoff). Unscheduled on deactivation; the rows stay queued and `gpsc_ghl_prune` schedules them again after reactivation |
@@ -850,7 +832,11 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.21 (current)
+### 1.0.22 (current)
+- **LeadConnector removed** — the LeadConnector plugin is no longer used (deactivated 30 Oct 2026). `Integrations_Health` no longer checks it (old `leadconnector` results are dropped from `last()`, so the "connection is down" notice and email stop), `LC_Keepalive` and `class-lc-keepalive.php` are gone, Settings › GoHighLevel › Connections shows only the webhooks and the direct sync. `Activator::migrate_drop_lc_keepalive()` clears its cron events and options.
+- **Technical alerts field** — its empty-list text (chips, `data-gps-chips-empty`) now says alerts go to the developer default, not the site admin email.
+
+### 1.0.21
 - **Meta description fallbacks** — `Meta_Descriptions` (`wpseo_metadesc` / `wpseo_opengraph_desc`, priority 99) fills in pages with no description: faculty profiles (name, credential — tagline. first bio sentence), Terms & Privacy (fixed summary), /courses/ (fixed summary), any other singular page (manual excerpt or first 50+ character paragraph, Elementor text widgets included), all ≤ 155 characters; descriptions longer than 160 (filter `gpsc_metadesc_max`) are cut at a word boundary to ≤ 158 + "…" (the Monthly Seminars product). Set descriptions and set og:descriptions are never replaced. Filters `gpsc_metadesc_fallback`, `gpsc_legal_metadesc`. See [Meta descriptions](#meta-descriptions--gohighlevel-nightly-maintenance-v1021).
 - **GoHighLevel nightly maintenance** — `GHL_Nightly`, daily cron `gpsc_ghl_nightly` (sending on only): legacy tag cleanup (15 old → current tags, ≤ 300 contacts a night, integration tags never touched; filters `gpsc_ghl_tag_map`, `gpsc_ghl_normalize_batch`) and DND check (Email DND or all-DND contacts updated since the watermark − 2 h → site opt-out through the new shared `GHL_Sync::record_inbound_optout()`, no echo back). Switches `nightly_normalize` / `nightly_dnd` (default on) and **Run now** on a new Settings › GoHighLevel card; Activity rows `normalize` / `inbound_optout`; option `gps_ghl_nightly`; "Nightly: last run…" in the `ghl_sync` health detail. `GHL_Sync::rate_take()` is now public; `GHL_Sync::is_job_event()` keeps report rows out of Retry.
 

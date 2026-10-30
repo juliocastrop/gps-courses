@@ -536,6 +536,21 @@ class Activator {
             self::migrate_ledger_decimal_credits();
             self::migrate_certificates_nullable_ticket();
         }
+
+        // LeadConnector keep-alive removed (1.0.22)
+        self::migrate_drop_lc_keepalive();
+    }
+
+    /**
+     * The LeadConnector plugin is no longer used (1.0.22): unschedule the
+     * keep-alive events and delete its options.
+     */
+    public static function migrate_drop_lc_keepalive() {
+        wp_clear_scheduled_hook('gpsc_lc_keepalive');
+        wp_clear_scheduled_hook('gpsc_lc_keepalive_retry');
+        delete_option('gps_lc_keepalive');
+        delete_option('gps_lc_keepalive_settings');
+        delete_transient('gpsc_ih_admin_id');
     }
 
     /**
@@ -900,7 +915,7 @@ class Activator {
     }
 
     public static function deactivate() {
-        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning, GHL nightly maintenance, LeadConnector keep-alive, 404 log pruning)
+        // Plugin cron events (course stages, next-dates emails, sold-out waitlist expiry, AI Search checks, reviews digest, integrations health, GHL log pruning, GHL nightly maintenance, former LeadConnector keep-alive, 404 log pruning)
         foreach (['gpsc_interest_notify_hourly', 'gpsc_interest_notify_course', 'gpsc_stage_daily', 'gps_process_expired_ticket_waitlist', 'gpsc_ais_weekly', 'gpsc_ais_batch', 'gpsc_ais_check_one', 'gpsc_reviews_digest', 'gpsc_integrations_health', 'gpsc_ghl_prune', 'gpsc_ghl_job', 'gpsc_ghl_nightly', 'gpsc_lc_keepalive', 'gpsc_lc_keepalive_retry', 'gpsc_404_prune'] as $hook) {
             if (function_exists('wp_unschedule_hook')) {
                 wp_unschedule_hook($hook);

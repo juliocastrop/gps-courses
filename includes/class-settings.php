@@ -436,11 +436,11 @@ class Settings {
                 <?php endif; ?>
             </p>
         </div>
-        <div class="gps-set-field" data-gps-chips="email">
+        <div class="gps-set-field" data-gps-chips="email" data-gps-chips-empty="<?php /* translators: %s: default developer email */ echo esc_attr(sprintf(__('No recipients: technical alerts go to %s.', 'gps-courses'), self::TECH_ALERT_DEFAULT)); ?>">
             <label for="gps_tech_alert_emails"><?php esc_html_e('Technical alerts', 'gps-courses'); ?></label>
             <textarea id="gps_tech_alert_emails" name="gps_tech_alert_emails" rows="2" class="gps-set-mono" placeholder="<?php echo esc_attr(self::TECH_ALERT_DEFAULT); ?>" aria-describedby="gps_tech_alert_emails-help"><?php echo esc_textarea((string) get_option('gps_tech_alert_emails', '')); ?></textarea>
             <p class="gps-set-help" id="gps_tech_alert_emails-help">
-                <?php /* translators: %s: default developer email */ echo esc_html(sprintf(__('Integration alerts (GoHighLevel, LeadConnector) and AI Search reports. One email per line. With none, they go to %s. They are never sent to the purchase recipients above.', 'gps-courses'), self::TECH_ALERT_DEFAULT)); ?>
+                <?php /* translators: %s: default developer email */ echo esc_html(sprintf(__('GoHighLevel integration alerts and AI Search reports. One email per line. With none, they go to %s. They are never sent to the purchase recipients above.', 'gps-courses'), self::TECH_ALERT_DEFAULT)); ?>
             </p>
         </div>
         <?php

@@ -136,7 +136,6 @@ class GHL_Admin {
         $last   = class_exists(__NAMESPACE__ . '\\Integrations_Health') ? Integrations_Health::last() : ['checked_at' => '', 'checks' => []];
         $checks = $last['checks'];
         $items  = [
-            'leadconnector' => [__('LeadConnector plugin', 'gps-courses'), __('OAuth connection of the LeadConnector plugin. Chat widget and the plugin’s own features.', 'gps-courses')],
             'webhooks'      => [__('WooCommerce → GHL webhooks', 'gps-courses'), __('Customers, orders and products. Test orders and test emails are held back.', 'gps-courses')],
             'ghl_api'       => [__('GPS direct sync', 'gps-courses'), __('Private Integration token (in wp-config.php) for this location. Does not expire.', 'gps-courses')],
         ];
@@ -181,16 +180,9 @@ class GHL_Admin {
                     <div class="gps-ghl-conn">
                         <span class="gps-ghl-conn__top"><strong><?php echo esc_html($item[0]); ?></strong><span class="gps-ghl-pill <?php echo esc_attr($pill[0]); ?>"><?php echo esc_html($pill[1]); ?></span></span>
                         <span class="gps-ghl-conn__detail"><?php echo esc_html($detail); ?></span>
-                        <?php $keepalive = 'leadconnector' === $key && class_exists(__NAMESPACE__ . '\\LC_Keepalive') ? LC_Keepalive::status_line() : null;
-                        if ($keepalive) : ?>
-                            <span class="gps-ghl-conn__detail gps-ghl-conn__keepalive is-<?php echo esc_attr($keepalive['type']); ?>"><?php echo esc_html($keepalive['text']); ?></span>
-                        <?php endif; ?>
                     </div>
                 <?php endforeach; ?>
             </div>
-            <?php if (class_exists(__NAMESPACE__ . '\\LC_Keepalive')) {
-                LC_Keepalive::render_controls();
-            } ?>
             <p class="gps-set-help"><?php esc_html_e('If a connection fails, the notification recipients get an email the same day, and again every 3 days until it is fixed. Failed sync updates count as a failed connection while sending is on.', 'gps-courses'); ?></p>
         </section>
         <?php
