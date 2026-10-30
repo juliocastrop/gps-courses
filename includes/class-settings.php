@@ -90,6 +90,10 @@ class Settings {
         register_setting('gps_notification_settings', 'gps_notification_emails', [
             'sanitize_callback' => [__CLASS__, 'sanitize_notification_emails'],
         ]);
+        // Technical alerts (integrations health, AI Search): the developer only, not the team
+        register_setting('gps_notification_settings', 'gps_tech_alert_emails', [
+            'sanitize_callback' => [__CLASS__, 'sanitize_notification_emails'],
+        ]);
 
         // Email settings live in Emails › Brand (Email_Hub)
 
@@ -430,6 +434,13 @@ class Settings {
                 <?php if ($test) : ?>
                     <?php esc_html_e('The test sends the order status email of the latest GPS order to the saved recipients: save first if you changed the list.', 'gps-courses'); ?>
                 <?php endif; ?>
+            </p>
+        </div>
+        <div class="gps-set-field" data-gps-chips="email">
+            <label for="gps_tech_alert_emails"><?php esc_html_e('Technical alerts', 'gps-courses'); ?></label>
+            <textarea id="gps_tech_alert_emails" name="gps_tech_alert_emails" rows="2" class="gps-set-mono" placeholder="<?php echo esc_attr(self::TECH_ALERT_DEFAULT); ?>" aria-describedby="gps_tech_alert_emails-help"><?php echo esc_textarea((string) get_option('gps_tech_alert_emails', '')); ?></textarea>
+            <p class="gps-set-help" id="gps_tech_alert_emails-help">
+                <?php /* translators: %s: default developer email */ echo esc_html(sprintf(__('Integration alerts (GoHighLevel, LeadConnector) and AI Search reports. One email per line. With none, they go to %s. They are never sent to the purchase recipients above.', 'gps-courses'), self::TECH_ALERT_DEFAULT)); ?>
             </p>
         </div>
         <?php
@@ -774,6 +785,16 @@ class Settings {
         }
 
         return implode("\n", $valid);
+    }
+
+    /** Developer who receives technical alerts when no list is saved. */
+    const TECH_ALERT_DEFAULT = 'juliocastro@thewebminds.agency';
+
+    /** Recipients of technical alerts (integrations health, AI Search). Never the purchase list. */
+    public static function get_tech_alert_emails() {
+        $raw    = (string) get_option('gps_tech_alert_emails', '');
+        $emails = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $raw)), 'is_email'));
+        return $emails ? $emails : [self::TECH_ALERT_DEFAULT];
     }
 
     /**

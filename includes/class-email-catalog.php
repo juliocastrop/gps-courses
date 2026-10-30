@@ -230,14 +230,14 @@ class Email_Catalog {
                 'button'  => 'Open Course reviews',
             ], ['placeholders' => ['count'], 'sample' => 'GPSC\Reviews::digest_sample', 'manage_url' => 'admin.php?page=gps-settings&section=reviews']),
 
-            'ai_search_digest' => $e('admin', __('AI Search weekly report', 'gps-courses'), __('Every week', 'gps-courses'), __('Notification recipients', 'gps-courses'), [
+            'ai_search_digest' => $e('admin', __('AI Search weekly report', 'gps-courses'), __('Every week', 'gps-courses'), __('Technical alert recipients', 'gps-courses'), [
                 'subject' => 'AI Search: {count} pages need attention',
                 'heading' => 'AI Search weekly report',
                 'intro'   => '',
                 'button'  => 'Open AI Search',
             ], ['placeholders' => ['count'], 'parts' => 'GPSC\AI_Search_Admin::email_parts', 'sample' => 'GPSC\AI_Search_Admin::email_sample']),
 
-            'integrations_alert' => $e('admin', __('Integration alert (GoHighLevel)', 'gps-courses'), __('The daily check finds a connection down (reminder every 3 days while down) or working again', 'gps-courses'), __('Notification recipients', 'gps-courses'), [
+            'integrations_alert' => $e('admin', __('Integration alert (GoHighLevel)', 'gps-courses'), __('The daily check finds a connection down (reminder every 3 days while down) or working again', 'gps-courses'), __('Technical alert recipients', 'gps-courses'), [
                 'subject' => 'Integration alert: {summary}',
                 'heading' => 'Integration alert',
                 'intro'   => 'The daily check of the connections between the website and GoHighLevel found a change: {summary}.',

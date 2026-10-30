@@ -348,8 +348,8 @@ class AI_Search_Admin {
         )))
             . Emails::table($table, ['left', 'right']);
 
-        $to = class_exists(__NAMESPACE__ . '\\Settings') && method_exists(__NAMESPACE__ . '\\Settings', 'get_notification_emails')
-            ? Settings::get_notification_emails()
+        $to = class_exists(__NAMESPACE__ . '\\Settings') && method_exists(__NAMESPACE__ . '\\Settings', 'get_tech_alert_emails')
+            ? Settings::get_tech_alert_emails()
             : [get_option('admin_email')];
         return [
             'to'     => $to,

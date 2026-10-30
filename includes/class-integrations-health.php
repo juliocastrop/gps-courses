@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) exit;
  *     updates of the direct sync that failed in the last 24 hours.
  *
  * The last result is kept in the option gps_integrations_health. The
- * integrations_alert email goes to the notification recipients when a check
+ * integrations_alert email goes to the technical alert recipients when a check
  * goes down, as a reminder every 3 days while it stays down, and once more
  * when it recovers. Tools › Orders Diagnostic shows the status and a
  * "Check now" button; GPS screens show a notice while something is down.
@@ -468,8 +468,8 @@ class Integrations_Health {
                 : sprintf(__('%d connections are working again', 'gps-courses'), count($names));
         }
 
-        $to = class_exists(__NAMESPACE__ . '\\Settings') && method_exists(__NAMESPACE__ . '\\Settings', 'get_notification_emails')
-            ? Settings::get_notification_emails()
+        $to = class_exists(__NAMESPACE__ . '\\Settings') && method_exists(__NAMESPACE__ . '\\Settings', 'get_tech_alert_emails')
+            ? Settings::get_tech_alert_emails()
             : [get_option('admin_email')];
         return [
             'to'     => $to,
