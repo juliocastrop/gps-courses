@@ -193,6 +193,24 @@ class Monthly_Report {
                 $from, $to
             )));
         }
+        // Chat replies that failed (GIA logs them as assistant messages flagged is_error)
+        $mt = $wpdb->prefix . 'wcrp_chat_messages';
+        if (self::has_table($mt) && self::has_table($s)) {
+            $errs = $wpdb->get_results($wpdb->prepare(
+                "SELECT m.created_at, LEFT(m.content, 160) AS msg FROM $mt m JOIN $s cs ON cs.session_id = m.session_id
+                 WHERE m.role = 'assistant' AND m.is_error = 1 AND cs.is_test = 0 AND m.created_at BETWEEN %s AND %s ORDER BY m.created_at DESC LIMIT 10",
+                $from, $to
+            ));
+            $out['chat_errors'] = [
+                'count'  => (int) $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM $mt m JOIN $s cs ON cs.session_id = m.session_id WHERE m.role = 'assistant' AND m.is_error = 1 AND cs.is_test = 0 AND m.created_at BETWEEN %s AND %s",
+                    $from, $to
+                )),
+                'latest' => array_map(function ($r) {
+                    return ['at' => $r->created_at, 'message' => wp_strip_all_tags($r->msg)];
+                }, (array) $errs),
+            ];
+        }
         $c = $wpdb->prefix . 'wcrp_abandoned_carts';
         if (self::has_table($c)) {
             $out['carts'] = [
@@ -219,6 +237,7 @@ class Monthly_Report {
                 'errors'        => (int) ($m['errors'] ?? 0),
                 'input_tokens'  => (int) ($m['input_tokens'] ?? 0),
                 'output_tokens' => (int) ($m['output_tokens'] ?? 0),
+                'by_source'     => isset($m['sources']) && is_array($m['sources']) ? array_map('intval', $m['sources']) : [],
             ];
         }
         return $out;
