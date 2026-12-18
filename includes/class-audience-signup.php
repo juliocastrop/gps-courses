@@ -54,6 +54,28 @@ class Audience_Signup {
         add_action('admin_post_' . self::UNSUB, [__CLASS__, 'handle_unsubscribe']);
         add_action('admin_post_nopriv_' . self::CONFIRM, [__CLASS__, 'handle_confirm']);
         add_action('admin_post_' . self::CONFIRM, [__CLASS__, 'handle_confirm']);
+        // GIA cart reminders honor the site's opt-outs too (GIA 1.2.4+)
+        add_filter('wcrp_is_email_suppressed', [__CLASS__, 'gia_suppressed'], 10, 2);
+    }
+
+    /**
+     * GIA cart-reminder check: an address is blocked when GIA already blocks it,
+     * when it carries the site's unsubscribe mark (one-click unsubscribe, GHL
+     * Email DND webhook or nightly pull), or when its account has opted out.
+     */
+    public static function gia_suppressed($suppressed, $email) {
+        if ($suppressed) {
+            return true;
+        }
+        $email = strtolower(trim((string) $email));
+        if (!is_email($email)) {
+            return (bool) $suppressed;
+        }
+        if (self::is_unsubscribed($email)) {
+            return true;
+        }
+        $user = get_user_by('email', $email);
+        return $user && Audience_Topics::has_optout($user->ID);
     }
 
     public static function table() {

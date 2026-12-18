@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.22** |
+| Version | **1.0.23** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -442,6 +442,7 @@ One managed list of **topics** and **roles** (`Audience_Topics`, options `gps_au
 - **Reports › Audience** (`Audience_Report`): people keyed by email from accounts, purchases, interest lists/waitlists, topic sign-ups and GIA chats; "Can email" = marketing consent or an active sign-up for that topic, minus suppressions/unsubscribes. Cache option `gps_audience_cache` (chunked, autoload no). Export dataset `audience`.
 - **Announce** (`Audience_Announce`, course editor tab "Interested people"): email new dates to the course's interest list plus consented people on its topics; leaves out registered, past attendees, emailed in 30 days, already auto-notified for these dates, optionally non-dentists. Test send, confirm with final count, queued 40 per batch (Action Scheduler/WP-Cron). Tables `wp_gps_announcements`, `wp_gps_announcement_recipients`. Email `course_announcement`.
 - **Opt-out model:** setting `gps_audience_assume_customers` (default on) lets account holders and past buyers receive announcements unless they untick the Account details box or unsubscribe (user meta `gps_marketing_optout` plus the '*' unsubscribe row; fallback option `gps_audience_unsub_fallback`). Staff roles are never assumed. Every send rechecks `Audience_Signup::can_send()`.
+- **GIA cart reminders honor site opt-outs (v1.0.23, needs GIA 1.2.4):** `Audience_Signup::gia_suppressed()` on GIA's filter `wcrp_is_email_suppressed` blocks an address that has the '*' unsubscribe mark (one-click unsubscribe, GHL Email DND via webhook or nightly check) or an account with `gps_marketing_optout`. GIA checks it when reminders are scheduled and again right before each send; before this, only GIA's own `wp_wcrp_suppressions` list, checkout consent and paid orders stopped them.
 - **CRM:** FluentCRM tags are applied only to consented contacts (FluentCRM sends nothing today). GoHighLevel tags are stored per topic/role; `do_action('gps_audience_contact_changed', $email, $payload)` is the hook for the future GHL sync.
 
 ---
@@ -832,7 +833,10 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.22 (current)
+### 1.0.23 (current)
+- GIA abandoned-cart reminders now stop for anyone unsubscribed on the site, with Email DND in GoHighLevel, or with the account opt-out (filter `wcrp_is_email_suppressed`, GIA 1.2.4+).
+
+### 1.0.22
 - **LeadConnector removed** — the LeadConnector plugin is no longer used (deactivated 30 Oct 2026). `Integrations_Health` no longer checks it (old `leadconnector` results are dropped from `last()`, so the "connection is down" notice and email stop), `LC_Keepalive` and `class-lc-keepalive.php` are gone, Settings › GoHighLevel › Connections shows only the webhooks and the direct sync. `Activator::migrate_drop_lc_keepalive()` clears its cron events and options.
 - **Technical alerts field** — its empty-list text (chips, `data-gps-chips-empty`) now says alerts go to the developer default, not the site admin email.
 
