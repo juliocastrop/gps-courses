@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.23** |
+| Version | **1.0.24** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -833,7 +833,10 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.23 (current)
+### 1.0.24 (current)
+- **Monthly report data** — `GET /wp-json/gps-courses/v1/monthly-report?month=YYYY-MM` (`Monthly_Report`, `includes/class-monthly-report.php`, `manage_options`, read only): course sales/seats/attendance/CE/certificates/refunds from `Report_Data::overview()` (same numbers as Reports), leads (new non-staff accounts, topic sign-ups, unsubscribes, waitlist/interest, seminar waitlist and registrations, Fluent Forms submissions per form), GIA (chats, carts, reminder emails, monthly AI usage), AI Search Standard averages and a software snapshot (WordPress, PHP, theme, plugin versions) used to list updates month over month. Feeds the monthly client report (contract clause 6).
+
+### 1.0.23
 - GIA abandoned-cart reminders now stop for anyone unsubscribed on the site, with Email DND in GoHighLevel, or with the account opt-out (filter `wcrp_is_email_suppressed`, GIA 1.2.4+).
 
 ### 1.0.22

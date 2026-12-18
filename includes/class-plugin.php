@@ -86,6 +86,7 @@ class Plugin {
         require_once GPSC_PATH . 'includes/class-audience-report.php';
         require_once GPSC_PATH . 'includes/class-audience-announce.php';
         require_once GPSC_PATH . 'includes/class-audience-admin.php';
+        require_once GPSC_PATH . 'includes/class-monthly-report.php'; // monthly client report data (REST, read only)
         require_once GPSC_PATH . 'includes/class-page-faqs.php';
         require_once GPSC_PATH . 'includes/class-ai-suggest.php';
         require_once GPSC_PATH . 'includes/class-legal-page.php';
@@ -196,6 +197,7 @@ class Plugin {
         Audience_Signup::init();
         Audience_Announce::init();
         Audience_Admin::init();
+        Monthly_Report::init(); // GET gps-courses/v1/monthly-report (admin)
         Page_Faqs::init(); // Questions & answers on Home (GPS FAQ widget), About and Contact
         AI_Suggest::init(); // Course editor: AI drafts of summary, FAQs, meta description, alt texts (GIA's Gemini)
         Legal_Page::init(); // Terms & Privacy page in the GPS design (+ the GIA privacy section)
