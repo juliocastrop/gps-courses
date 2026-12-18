@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Plugin Name | GPS Courses |
-| Version | **1.0.24** |
+| Version | **1.0.25** |
 | Author | WebMinds (Julio Castro) |
 | Client | GPS Dental Training (https://gpsdentaltraining.com) |
 | Text Domain | `gps-courses` |
@@ -833,7 +833,11 @@ On `user_register` or `wp_login`:
 
 ## Changelog
 
-### 1.0.24 (current)
+### 1.0.25 (current)
+- **Sitemaps** — the `gps_seminar` post type is always left out of the Yoast and WordPress core sitemaps (`Seminar_Page::sitemap_exclude_post_type()` / `core_sitemap_post_types()`): `/monthly-seminars/` and single seminar posts 301 to the seminar product page (`redirect_seminar_posts()`), so listing them only sent search engines to redirects. The product page stays in the product sitemap.
+- **Monthly report endpoint** — GIA AI usage by source and failed chat replies (`chat_errors`).
+
+### 1.0.24
 - **Monthly report data** — `GET /wp-json/gps-courses/v1/monthly-report?month=YYYY-MM` (`Monthly_Report`, `includes/class-monthly-report.php`, `manage_options`, read only): course sales/seats/attendance/CE/certificates/refunds from `Report_Data::overview()` (same numbers as Reports), leads (new non-staff accounts, topic sign-ups, unsubscribes, waitlist/interest, seminar waitlist and registrations, Fluent Forms submissions per form), GIA (chats, carts, reminder emails, monthly AI usage), AI Search Standard averages and a software snapshot (WordPress, PHP, theme, plugin versions) used to list updates month over month. Feeds the monthly client report (contract clause 6).
 
 ### 1.0.23

@@ -45,6 +45,9 @@ class Seminar_Page {
         add_filter('template_include', [__CLASS__, 'template'], 99);
         add_action('template_redirect', [__CLASS__, 'no_cache_preview'], 1);
         add_action('template_redirect', [__CLASS__, 'redirect_seminar_posts'], 5);
+        // gps_seminar URLs always redirect to the product page, so they never belong in a sitemap
+        add_filter('wpseo_sitemap_exclude_post_type', [__CLASS__, 'sitemap_exclude_post_type'], 10, 2);
+        add_filter('wp_sitemaps_post_types', [__CLASS__, 'core_sitemap_post_types']);
         add_action('wp_enqueue_scripts', [__CLASS__, 'enqueue_assets'], 110);
         add_action('wp_enqueue_scripts', [__CLASS__, 'skip_elementor_post_css'], 999);
         add_action('wp_head', [__CLASS__, 'print_json_ld'], 30);
@@ -98,6 +101,19 @@ class Seminar_Page {
             wp_safe_redirect($url, 301);
             exit;
         }
+    }
+
+    /** Yoast: no gps_seminar sitemap (its archive and single posts 301 to the seminar product page). */
+    public static function sitemap_exclude_post_type($excluded, $post_type) {
+        return 'gps_seminar' === $post_type ? true : $excluded;
+    }
+
+    /** WordPress core sitemaps: same rule. */
+    public static function core_sitemap_post_types($types) {
+        if (is_array($types)) {
+            unset($types['gps_seminar']);
+        }
+        return $types;
     }
 
     public static function site_mode() {
